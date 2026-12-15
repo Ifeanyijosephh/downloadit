@@ -3,22 +3,21 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>DownloadIt — save any public video · Built by Ifeco Digitals</title>
+  <title>DownloadIt - save any public video · Built by Ifeco Digitals</title>
 
   <meta name="author" content="Ifeco Digitals" />
   <meta name="generator" content="Ifeco Digitals" />
   <meta name="application-name" content="DownloadIt" />
   <meta property="og:site_name" content="DownloadIt" />
   <meta property="og:title" content="DownloadIt — save any public video" />
-  <meta property="og:description" content="Turn a public video URL into a downloadable MP4 or MP3. No account, no ads, nothing stored." />
+  <meta property="og:description" content="Turn a public video URL into a downloadable MP4 or MP3. No account required." />
   <meta property="og:type" content="website" />
   <meta property="og:image" content="/assets/og-cover.png" />
 
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#060a12" media="(prefers-color-scheme: dark)" />
 
-  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png" />
-  <link rel="icon" type="image/x-icon" href="/assets/favicon.ico" />
+  <link rel="icon" type="image/svg+xml" sizes="any" href="/assets/favicon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/assets/favicon-180.png" />
 
   <!-- Preload the fonts the loader + first paint need, so text shows instantly. -->
@@ -48,9 +47,6 @@
         <a href="#promise">Promise</a>
         <a href="#faq">FAQ</a>
       </nav>
-      <div class="header-actions">
-        <button id="navToggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
-      </div>
     </div>
   </header>
 
@@ -63,7 +59,7 @@
       </div>
       <div class="shell hero-inner">
         <h1 class="hero-title" data-aos="fade-up">Save any public video.</h1>
-        <p class="hero-sub" data-aos="fade-up" data-aos-delay="80">Paste a link, get an MP4 or MP3. No account, no ads, nothing stored.</p>
+        <p class="hero-sub" data-aos="fade-up" data-aos-delay="80">Paste a link, get an MP4 or MP3. No extra steps</p>
 
         <form id="urlForm" class="url-form" autocomplete="off" data-aos="fade-up" data-aos-delay="160">
           <label class="visually-hidden" for="urlInput">Video URL</label>
@@ -106,13 +102,25 @@
         </div>
       </article>
 
-      <aside class="promo-card" data-aos="fade-up">
-        <span class="promo-badge">Sponsored</span>
-        <div class="promo-body">
-          <h3>Need strong social media accounts or phone numbers?</h3>
-          <p>Verified accounts &amp; numbers, ready when you are.</p>
-        </div>
-        <a class="promo-btn" href="https://acctzhub.com" target="_blank" rel="noopener noreferrer">Visit AcctzHub →</a>
+      <aside class="promos" aria-label="Sponsored services">
+        <article class="promo-card">
+          <div class="promo-body">
+            <span class="promo-badge">Sponsored</span>
+            <h2>AcctzHub</h2>
+            <p>Browse verified social media accounts and phone numbers.</p>
+            <a class="promo-btn" href="https://acctzhub.com" target="_blank" rel="sponsored noopener noreferrer">Visit AcctzHub ↗</a>
+          </div>
+          <img src="/assets/acctzhub.webp" width="180" height="180" loading="lazy" alt="" />
+        </article>
+        <article class="promo-card promo-solar">
+          <div class="promo-body">
+            <span class="promo-badge">Sponsored</span>
+            <h2>Twinco Solar</h2>
+            <p>Buy solar equipment or book an installation for your home or business.</p>
+            <a class="promo-btn" href="https://twincosolarservice.com" target="_blank" rel="sponsored noopener noreferrer">Shop or book ↗</a>
+          </div>
+          <img src="/assets/twinco.webp" width="180" height="180" loading="lazy" alt="" />
+        </article>
       </aside>
     </section>
 
@@ -149,7 +157,7 @@
     <!-- FAQ -->
     <section id="faq" class="shell section">
       <h2>FAQ</h2>
-      <details class="card faq" data-aos="fade-up"><summary>Is it free?</summary><p>Yes. DownloadIt is free to use with no ads and no premium tier.</p></details>
+      <details class="card faq" data-aos="fade-up"><summary>Is it free?</summary><p>Yes. DownloadIt is free to use. Sponsored links are optional.</p></details>
       <details class="card faq" data-aos="fade-up" data-aos-delay="80"><summary>Do you store my links?</summary><p>No. Links are handled in memory for the duration of the request and then discarded.</p></details>
       <details class="card faq" data-aos="fade-up" data-aos-delay="160"><summary>Which formats can I save?</summary><p>MP4 video, and MP3 audio where the server has ffmpeg available.</p></details>
       <details class="card faq" data-aos="fade-up" data-aos-delay="240"><summary>Can I download private videos?</summary><p>No. Only public content that the platform allows to be accessed without a login.</p></details>
@@ -159,7 +167,7 @@
   <footer class="site-footer">
     <div class="shell footer-row">
       <p class="footer-legal">© Ifeco Digitals 2026 · Only download content you have the rights to save.</p>
-      <p class="footer-attr">Built and powered by <a href="https://ifecodigitals.com" rel="noopener">Ifeco Digitals</a></p>
+      <p class="footer-attr">Built and powered by <a href="https://wa.me/2348072500911" rel="noopener">Ifeco Digitals</a></p>
     </div>
   </footer>
 
@@ -169,11 +177,15 @@
       <h2 id="dialogTitle">Preparing your download</h2>
       <button id="dialogClose" type="button" class="icon-btn" aria-label="Close dialog">×</button>
     </div>
-    <div class="progress" aria-hidden="false">
-      <div class="progress-track"><div id="progressFill" class="progress-fill"></div></div>
-      <p id="progressText" class="progress-text mono">0%</p>
+    <div class="progress">
+      <div class="progress-track" role="progressbar" aria-label="Download" aria-valuemin="0" aria-valuemax="100">
+        <div id="progressFill" class="progress-fill"></div>
+      </div>
+      <div class="progress-details">
+        <span id="downloadStatus" class="download-status"></span>
+        <strong id="progressText" class="progress-text"></strong>
+      </div>
     </div>
-    <p id="downloadStatus" class="download-status" role="status" aria-live="polite">Downloading…</p>
     <div id="dialogActions" class="dialog-actions">
       <button id="dialogCancel" type="button" class="btn btn-ghost">Cancel</button>
     </div>

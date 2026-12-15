@@ -1,8 +1,8 @@
 # DownloadIt — save any public video · Built by Ifeco Digitals
 
 DownloadIt is built and powered by **Ifeco Digitals**. It turns a public video URL
-into a downloadable MP4 or MP3 file. One input, one button, no account, no ads,
-nothing stored on the server.
+into a downloadable MP4 or MP3 file. The server prepares each file in a temporary directory
+and removes it after transfer, cancellation or failure.
 
 - **Frontend:** vanilla HTML/CSS/ESM, self-hosted Poppins, light + dark themes.
 - **Backend:** Node.js ≥ 20 with Express 4 + zod request validation and an
@@ -14,9 +14,16 @@ nothing stored on the server.
 
 ```bash
 npm install
-cp .env.example .env        # optional; defaults are safe
+python3 -m venv tmp/engine
+tmp/engine/bin/python -m pip install -U 'yt-dlp[default,curl-cffi]'
 npm start                   # http://localhost:3000
 ```
+
+Use Node 22.24 or newer with FFmpeg and FFprobe on PATH. To update the
+project engine, repeat the pip command and restart the server. Check
+`/api/health` for the version in use. The virtual environment is ignored by
+Git. The server explicitly selects Node as the JavaScript runtime and ignores
+personal yt-dlp configuration. The default extras include EJS.
 
 Regenerate the bundled assets (all produced in-repo, no stock, no CDN):
 
@@ -27,18 +34,19 @@ npm run assets:icons        # 14 software-rendered 3D icons (@1x + @2x)
 node tools/make-brand-assets.mjs   # favicons + og-cover
 ```
 
-## Configuration (`.env`, git-ignored)
+## Configuration (environment variables)
 
 | Var | Default | Purpose |
 | --- | --- | --- |
 | `PORT` / `HOST` | `3000` / `0.0.0.0` | Bind address |
 | `PUBLIC_DIR` | `public` | Static root |
 | `TRUST_PROXY` | `0` | Trust `X-Forwarded-For` + send HSTS |
-| `YT_DLP_PATH` | auto | Engine path; falls back to `yt-dlp` then `python3 -m yt_dlp` |
+| `YT_DLP_PATH` | auto | Explicit executable path. Auto discovery tries `tmp/engine/bin/yt-dlp`, `yt-dlp`, then `python3 -m yt_dlp` |
 | `FFMPEG_PATH` | auto | Without it MP3 is unavailable (`503 FFMPEG_REQUIRED`) |
 | `RESOLVE_TIMEOUT_MS` | `45000` | Resolve watchdog |
+| `TIKTOK_RESOLVE_TIMEOUT_MS` | `75000` | TikTok metadata deadline. An explicit `RESOLVE_TIMEOUT_MS` also applies unless this override is set. |
 | `DOWNLOAD_TIMEOUT_MS` | `300000` | Download total watchdog |
-| `DOWNLOAD_IDLE_TIMEOUT_MS` | `75000` | Download stall watchdog |
+| `DOWNLOAD_IDLE_TIMEOUT_MS` | `75000` | Idle limit while transferring the finished file |
 | `MAX_BODY_BYTES` | `16384` | JSON body cap -> `413` |
 | `RATE_LIMIT_RESOLVE` | `20` | per-IP resolves / minute |
 | `RATE_LIMIT_DOWNLOAD` | `10` | per-IP downloads / minute |
@@ -46,18 +54,45 @@ node tools/make-brand-assets.mjs   # favicons + og-cover
 
 Numeric values must be plain digits (`4_000` parses to `NaN`).
 
+## Download progress
+
+The browser requests metadata with `prepare: true` and immediately starts one
+MP4 preparation for a non-live result. Metadata stays server-side for up to
+60 seconds and is reused once for most platforms. TikTok keeps the preview
+metadata for up to five minutes so a retry or audio selection can reuse it
+without another page fetch. Selecting audio cancels the video preparation.
+The browser sends `prepare: true` to `POST /api/download` for newline-delimited
+JSON events. Byte counts combine video and audio tracks. When total size is
+unknown or FFmpeg is working, the bar is indeterminate.
+
+The ready event returns a single-use ticket for `POST /api/prepared`. The
+browser counts the actual response bytes separately. Unclaimed files expire
+after two minutes, with at most eight retained per server process. The API
+still returns a file directly for clients that omit `prepare`. Background
+preparation uses server bandwidth and counts against the download rate limit.
+
+A TikTok preview can retry once on network failure within its deadline.
+For mobile post links, the retry uses the standard share URL with the same
+post ID. Access restrictions and login requirements are not retried.
+
+TikTok transfers use a 25-second socket timeout and up to six retries within
+the same overall download deadline. yt-dlp resumes partial files when the
+media server supports range requests. Cancellation deletes the partial file.
+
 ## Tests
 
 ```bash
 npm test            # node --test: server, engine e2e, frontend, theme
 npm run typecheck   # tsc --noEmit
-npm run lint:assets # no .svg, budgets, referenced paths resolve
+npm run lint:assets # SVG icon locations, budgets, referenced paths resolve
 npm run check       # all of the above + node --check + git diff --check
 ```
 
 `test-support/fake-engine.js` is an executable yt-dlp stand-in that simulates
 success, slow, fail, private, empty, midfail and hang so the engine flows are
-deterministic without network access.
+deterministic without network access. A separate test serves a synthetic
+one-second clip on loopback, runs the real engine and verifies both formats with
+FFprobe. It skips when the media tools are unavailable.
 
 ## Known limitations & scaling notes
 

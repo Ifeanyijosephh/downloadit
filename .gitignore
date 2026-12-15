@@ -5,3 +5,8 @@ node_modules/
 tmp/
 dist/
 .DS_Store
+
+
+# git fetch origin
+# git reset --hard origin/arena/6c58c137-downloadit   # if you have no local edits to keep
+# npm install && npm start

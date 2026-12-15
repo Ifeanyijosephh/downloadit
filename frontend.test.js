@@ -8,7 +8,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { INITIAL, reduce } from './public/downloader.js';
+import { INITIAL, reduce, apiDownload } from './public/downloader.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const css = readFileSync(join(ROOT, 'public', 'styles.css'), 'utf8');
@@ -161,6 +161,38 @@ test('markup carries the required a11y + structural hooks', () => {
   assert.ok(/data-theme="dark"/.test(html), 'dark theme is fixed');
   assert.ok(/id="heroFloat"/.test(html), 'hero floating-icons background');
   assert.ok(/\/vendor\/aos\.js/.test(html), 'AOS motion library wired');
-  assert.ok(!/image\/svg\+xml/.test(html), 'no svg link types');
+  assert.match(html, /rel="icon" type="image\/svg\+xml" sizes="any" href="\/assets\/favicon.svg"/);
+  const icon = readFileSync(join(ROOT, 'public/assets/favicon.svg'), 'utf8');
+  const arrow = html.match(/brand-arrow[^>]*><path [^>]*d="([^"]+)"/)[1];
+  assert.ok(icon.includes(arrow));
   assert.ok(/Built and powered by/.test(html), 'attribution present');
+});
+
+test('audio chunks signal activity without inventing a percentage', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(new Uint8Array([1, 2])));
+  const updates = [];
+  const blob = await apiDownload({ url: 'https://example.com', format: 'mp3' }, {
+    onProgress: value => updates.push(value),
+  });
+  assert.deepEqual(updates, [null]);
+  assert.equal(blob.size, 2);
+});
+
+test('preparation handles split messages and multiple updates per chunk', async t => {
+  const { apiPrepare } = await import('./public/downloader.js');
+  const stream = new ReadableStream({
+    start(controller) {
+      const encoder = new TextEncoder();
+      controller.enqueue(encoder.encode('{"stage":"start'));
+      controller.enqueue(encoder.encode('ing"}\n{"stage":"ready","ticket":"done"}\n'));
+      controller.close();
+    },
+  });
+  t.mock.method(globalThis, 'fetch', async () => new Response(stream));
+  const events = [];
+  const result = await apiPrepare({ url: 'https://youtu.be/ok', format: 'mp4' }, {
+    onUpdate: event => events.push(event.stage),
+  });
+  assert.deepEqual(events, ['starting']);
+  assert.equal(result.ticket, 'done');
 });

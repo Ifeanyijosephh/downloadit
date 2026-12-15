@@ -6,7 +6,7 @@
  * false; a stale run token makes aborted responses inert.
  * Built and powered by Ifeco Digitals.
  */
-import { INITIAL, reduce, createRunGuard, apiResolve, apiDownload, ApiError } from './downloader.js';
+import { INITIAL, reduce, createRunGuard, apiResolve, apiDownload, apiPrepare, discardPrepared } from './downloader.js';
 const $ = (s) => document.querySelector(s);
 
 /* ------------------------------------------------------------------ theme -- */
@@ -128,8 +128,7 @@ document.body.removeAttribute('hidden');
 let state = INITIAL;
 const guard = createRunGuard();
 let resolveCtl = null;
-let downloadCtl = null;
-let cancelRequested = false;
+let preparation = null;
 
 function dispatch(event) {
   state = reduce(state, event);
@@ -155,6 +154,14 @@ const progressText = $('#progressText');
 function friendlyMessage(error) {
   const code = error && error.code;
   const specific = {
+    TIMEOUT: 'The platform took too long to respond. Please try again.',
+    STALL: 'The file transfer stalled. Check your connection and retry.',
+    NETWORK: 'The server could not reach this platform. Please try again later.',
+    IP_BLOCKED: 'The platform blocked access from this server. Try another public link.',
+    STREAM_ABORTED: 'The download was interrupted. Please try again.',
+    INVALID_URL: 'Paste a complete public video link from a supported platform.',
+    RATE_LIMITED: 'Too many requests. Wait a minute and try again.',
+    ENGINE_UNAVAILABLE: 'Downloads are temporarily unavailable. Please try again later.',
     LOGIN_REQUIRED: 'This one needs a login, so we can\u2019t fetch it here. Please try a public link.',
     AGE_RESTRICTED: 'This video is age-restricted, so it can\u2019t be downloaded here.',
     PRIVATE_VIDEO: 'That video looks private or was removed. Please try a public link.',
@@ -166,6 +173,11 @@ function friendlyMessage(error) {
     RESTRICTED: 'This video is private, age-restricted, region-locked or needs a login, so it can\u2019t be downloaded.',
     UNAVAILABLE: 'That video is unavailable \u2014 it may have been removed or made private.',
   };
+  if (code === 'TIMEOUT' || code === 'NETWORK') {
+    const host = urlInput.value.toLowerCase().split('/')[2] || '';
+    const name = host.includes('tiktok') ? 'TikTok' : /youtube|youtu\.be/.test(host) ? 'YouTube' : '';
+    if (name) return `The server couldn’t reach ${name} in time. Retry or try another public link.`;
+  }
   if (specific[code]) return specific[code];
   return 'Hang tight \u2014 the platform seems busy or the connection dropped. Please give it a moment and try again.';
 }
@@ -191,8 +203,11 @@ function render() {
     $('#btnMp3').hidden = !hasMp3;
     const thumb = $('#resThumb');
     if (state.result.thumbnail && /^https:/.test(state.result.thumbnail)) {
-      thumb.src = state.result.thumbnail;
-      thumb.hidden = false;
+      if (thumb.src !== state.result.thumbnail) {
+        thumb.onerror = () => { thumb.hidden = true; };
+        thumb.src = state.result.thumbnail;
+        thumb.hidden = false;
+      }
     } else {
       thumb.hidden = true;
     }
@@ -211,12 +226,6 @@ function render() {
     $('#retryBtn').hidden = true;
   }
 
-  // Download progress.
-  if (state.status === 'downloading') {
-    progressFill.style.width = `${state.progress}%`;
-    progressText.textContent = `${state.progress}%`;
-    dlStatus.textContent = state.message;
-  }
 }
 
 /* ---------------------------------------------------------------- submit -- */
@@ -224,7 +233,7 @@ form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const url = urlInput.value.trim();
   if (!url || state.busy) return;
-  // A second submit aborts the previous run first (§4.9).
+  releasePreparation();
   if (resolveCtl) resolveCtl.abort();
 
   const run = guard.next();
@@ -232,13 +241,18 @@ form.addEventListener('submit', async (e) => {
   resolveCtl = new AbortController();
   const ctl = resolveCtl;
 
-  // Resolve watchdog: 20 s (§4.2).
-  const watchdog = setTimeout(() => ctl.abort(new Error('TIMEOUT')), 20000);
+  const slow = setTimeout(() => {
+    if (!guard.isStale(run)) formStatus.textContent = 'Still waiting for video details from the platform…';
+  }, 8000);
+  // Leave transport time beyond the server's default resolve deadlines.
+  const tiktok = /^https?:\/\/(?:[\w-]+\.)*tiktok\.com(?:[/:?#]|$)/i.test(url);
+  const watchdog = setTimeout(() => ctl.abort(), tiktok ? 80000 : 50000);
 
   try {
     const payload = await apiResolve(url, { signal: ctl.signal });
     if (guard.isStale(run)) return;
     dispatch({ type: 'RESOLVE_OK', payload });
+    if (!payload.live) prepare('mp4', payload.source);
   } catch (err) {
     if (guard.isStale(run)) return;
     if (err && err.name === 'AbortError') {
@@ -247,12 +261,21 @@ form.addEventListener('submit', async (e) => {
       dispatch({ type: 'RESOLVE_FAIL', error: { code: err.code || 'ERROR', hint: err.message || 'Something went wrong.' } });
     }
   } finally {
+    clearTimeout(slow);
     clearTimeout(watchdog);
     if (resolveCtl === ctl) resolveCtl = null;
   }
 });
 
-urlInput.addEventListener('input', render);
+function onUrlChange() {
+  releasePreparation();
+  if (resolveCtl) {
+    guard.next();
+    resolveCtl.abort();
+  }
+  dispatch({ type: 'RESET' });
+}
+urlInput.addEventListener('input', onUrlChange);
 
 // Paste button: read the clipboard into the input, with honest fallbacks.
 const pasteBtn = $('#pasteBtn');
@@ -269,7 +292,7 @@ if (pasteBtn) {
       const text = await navigator.clipboard.readText();
       if (text && text.trim()) {
         urlInput.value = text.trim();
-        render();
+        onUrlChange();
         say('Link pasted \u2014 hit Get video.', 'success');
       } else {
         say('Your clipboard is empty.', 'info');
@@ -288,124 +311,144 @@ $('#retryBtn').addEventListener('click', () => {
 });
 
 /* --------------------------------------------------------------- download -- */
-let currentFormat = 'mp4';
+const track = progressFill.parentElement;
+const title = $('#dialogTitle');
+const bytes = value => value < 1048576
+  ? Math.floor(value / 1024) + ' KB' : (value / 1048576).toFixed(1) + ' MB';
 
-function openDialog(format) {
-  currentFormat = format;
-  cancelRequested = false;
-  dialog.showModal();
-  startDownload(format);
-  // Focus lands on the primary action (§4.11).
-  requestAnimationFrame(() => $('#dialogPrimary')?.focus());
+function showProgress({ stage, received = 0, total }, format) {
+  if (stage === 'fetching' && total && received === total) stage = 'processing';
+  const transferring = stage === 'transfer';
+  const label = transferring ? 'Saving to device' : stage === 'processing'
+    ? (format === 'mp3' ? 'Converting audio' : 'Finishing video')
+    : (format === 'mp3' ? 'Preparing audio' : 'Preparing video');
+  const percent = total && stage !== 'processing' ? Math.min(100, Math.floor(received * 100 / total)) : null;
+  clearTimeout(preparation?.slow);
+  if (state.result?.platform === 'tiktok' && (stage === 'fetching' || stage === 'starting')) {
+    preparation.slow = setTimeout(() => {
+      dlStatus.textContent = received ? bytes(received) + ' received · Waiting for TikTok…' : 'Waiting for TikTok…';
+    }, 8000);
+  }
+  title.textContent = label;
+  track.setAttribute('aria-label', label);
+  track.classList.toggle('indeterminate', percent === null);
+  if (percent === null) track.removeAttribute('aria-valuenow');
+  else track.setAttribute('aria-valuenow', String(percent));
+  progressFill.style.width = percent === null ? '' : percent + '%';
+  progressText.textContent = percent === null ? '' : percent + '%';
+  dlStatus.textContent = stage === 'processing' ? 'Finalizing file…' : total ? bytes(received) + ' of ' + bytes(total)
+    : received ? bytes(received) + ' received' : 'Connecting…';
 }
 
-$('#btnMp4').addEventListener('click', () => openDialog('mp4'));
-$('#btnMp3').addEventListener('click', () => openDialog('mp3'));
+function releasePreparation() {
+  const job = preparation;
+  preparation = null;
+  if (!job) return;
+  clearTimeout(job.timeout);
+  clearTimeout(job.slow);
+  job.ctl.abort();
+  if (job.ticket) discardPrepared(job.ticket);
+}
+window.addEventListener('pagehide', () => {
+  if (dialog.open) cancelDownload();
+  else releasePreparation();
+});
+
+function prepare(format, source = state.result?.platform === 'tiktok' ? state.result.source : undefined) {
+  releasePreparation();
+  const job = {
+    format, ctl: new AbortController(), update: { stage: 'starting' },
+    claimed: false, ticket: null,
+  };
+  preparation = job;
+  job.timeout = setTimeout(() => job.ctl.abort(), 310000);
+  job.promise = apiPrepare({ url: urlInput.value.trim(), format, source }, {
+    signal: job.ctl.signal,
+    onUpdate(update) {
+      job.update = update;
+      if (job.claimed && preparation === job) showProgress(update, format);
+    },
+  }).then(({ ticket, size }) => {
+    if (preparation !== job) return discardPrepared(ticket);
+    job.ticket = ticket;
+    job.size = size;
+  }).catch(error => {
+    job.error = error;
+  }).finally(() => clearTimeout(job.timeout));
+  return job;
+}
 
 async function startDownload(format) {
+  if (state.busy || !state.result) return;
   const run = guard.next();
   dispatch({ type: 'DOWNLOAD_START' });
-  downloadCtl = new AbortController();
-  const ctl = downloadCtl;
-  cancelRequested = false;
-
-  // Feel alive immediately: indeterminate bar + ticking timer until bytes flow.
-  const track = progressFill.parentElement;
-  track.classList.add('indeterminate');
-  progressFill.style.width = '';
-  dlStatus.textContent = 'Working…';
-  let elapsed = 0;
-  const aliveTimer = setInterval(() => {
-    elapsed += 1;
-    if (state.status === 'downloading' && state.progress === 0) {
-      dlStatus.textContent = `Working… ${elapsed}s`;
-    }
-  }, 1000);
-
-  // Watchdogs: 5 min total, 75 s with zero progress (stall) (§4.2).
-  const total = setTimeout(() => ctl.abort(new Error('TIMEOUT')), 5 * 60 * 1000);
-  let stall = setTimeout(() => ctl.abort(new Error('STALL')), 75000);
-  const bump = (p) => {
-    if (p > 0) track.classList.remove('indeterminate');
-    clearTimeout(stall);
-    stall = setTimeout(() => ctl.abort(new Error('STALL')), 75000);
-    if (!guard.isStale(run)) dispatch({ type: 'DOWNLOAD_PROGRESS', progress: p });
-  };
-
+  dialog.showModal();
+  dialogCancel.focus();
+  let job = preparation;
+  if (!job || job.format !== format || job.error) job = prepare(format);
   try {
-    const blob = await apiDownload(
-      { url: urlInput.value.trim(), format },
-      { signal: ctl.signal, onProgress: bump },
-    );
+    let blob;
+    for (;;) {
+      job.claimed = true;
+      showProgress(job.update, format);
+      await job.promise;
+      if (guard.isStale(run)) return;
+      if (job.error) throw job.error;
+      const ticket = job.ticket;
+      job.ticket = null;
+      showProgress({ stage: 'transfer', total: job.size }, format);
+      const ctl = job.ctl;
+      const resetTimer = () => {
+        clearTimeout(job.timeout);
+        job.timeout = setTimeout(() => ctl.abort(), 75000);
+      };
+      resetTimer();
+      try {
+        blob = await apiDownload({ ticket }, {
+          signal: ctl.signal,
+          onProgress(_, received, total) {
+            if (guard.isStale(run)) return;
+            resetTimer();
+            showProgress({ stage: 'transfer', received, total }, format);
+          },
+        });
+        break;
+      } catch (err) {
+        if (err.code !== 'EXPIRED' || job.retried || guard.isStale(run)) throw err;
+        job = prepare(format);
+        job.retried = true;
+      }
+    }
     if (guard.isStale(run)) return;
-
-    // Save, then revoke the object URL once the save resolves (§4.12).
-    const objUrl = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = objUrl;
-    a.download = `${(state.result && state.result.filename) || 'download'}.${format}`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    await new Promise((r) => setTimeout(r, 0));
-    URL.revokeObjectURL(objUrl);
-
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = (state.result.filename || 'download') + '.' + format;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     dispatch({ type: 'DOWNLOAD_OK' });
-    closeDialog();
-    submitBtn.focus();
   } catch (err) {
     if (guard.isStale(run)) return;
-    if (cancelRequested || (err && err.name === 'AbortError' && cancelRequested)) {
-      // Cancel is a distinct, non-error outcome (§4.3).
-      dispatch({ type: 'CANCEL' });
-    } else if (err && err.name === 'AbortError') {
-      dispatch({ type: 'DOWNLOAD_FAIL', error: { code: 'TIMEOUT', hint: 'The download stalled or timed out.' } });
-    } else {
-      dispatch({ type: 'DOWNLOAD_FAIL', error: { code: err.code || 'ERROR', hint: err.message || 'Download failed.' } });
-    }
-    closeDialog();
+    const code = err.name === 'AbortError' ? 'TIMEOUT' : err.code || 'ERROR';
+    dispatch({ type: 'DOWNLOAD_FAIL', error: { code } });
   } finally {
-    clearTimeout(total);
-    clearTimeout(stall);
-    clearInterval(aliveTimer);
-    track.classList.remove('indeterminate');
-    if (downloadCtl === ctl) downloadCtl = null;
+    if (!guard.isStale(run)) {
+      releasePreparation();
+      dialog.close();
+    }
   }
 }
 
 function cancelDownload() {
-  cancelRequested = true;
-  if (downloadCtl) downloadCtl.abort(new Error('CANCEL'));
+  guard.next();
+  releasePreparation();
+  dispatch({ type: 'CANCEL' });
+  dialog.close();
 }
-
-function closeDialog() {
-  if (dialog.open) dialog.close();
-}
-
+$('#btnMp4').addEventListener('click', () => startDownload('mp4'));
+$('#btnMp3').addEventListener('click', () => startDownload('mp3'));
 dialogCancel.addEventListener('click', cancelDownload);
-dialogClose.addEventListener('click', () => {
-  if (state.status === 'downloading') cancelDownload();
-  closeDialog();
-});
-// Escape closes and aborts an in-flight download (§4.11).
-dialog.addEventListener('cancel', (e) => {
-  if (state.status === 'downloading') {
-    cancelDownload();
-  }
-});
-dialog.addEventListener('close', () => {
-  submitBtn.focus();
-});
-
-const primary = document.createElement('button');
-primary.id = 'dialogPrimary';
-primary.type = 'button';
-primary.className = 'btn btn-primary';
-primary.textContent = 'Close';
-primary.addEventListener('click', () => {
-  if (state.status === 'downloading') cancelDownload();
-  closeDialog();
-});
-$('#dialogActions')?.appendChild(primary);
-
+dialogClose.addEventListener('click', cancelDownload);
+dialog.addEventListener('cancel', cancelDownload);
 render();

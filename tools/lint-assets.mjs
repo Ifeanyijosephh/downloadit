@@ -2,7 +2,7 @@
 /**
  * tools/lint-assets.mjs — the asset gate (§2, §10).
  *
- *   - no .svg anywhere under public/
+ *   - SVGs confined to the favicon and icon collections
  *   - hero video <= 2 MB, poster <= 60 KB
  *   - all 14 icons (+@2x) present, each <= 12 KB
  *   - favicons <= 30 KB, og-cover <= 150 KB
@@ -37,10 +37,13 @@ function walk(dir, acc = []) {
 }
 const all = walk(PUB);
 
-/* 1. no svg */
-const svgs = all.filter((p) => p.endsWith('.svg'));
-if (svgs.length) fail(`.svg files present: ${svgs.join(', ')}`);
-else ok('no .svg files under public/');
+/* 1. Only the favicon and existing icon directories use SVG. */
+const svgs = all.filter(p => p.endsWith('.svg'));
+for (const p of svgs) {
+  if (p !== join(PUB, 'assets/favicon.svg') && !['brands', 'icons'].some(d => dirname(p) === join(PUB, d))) {
+    fail('Unexpected SVG outside icon directories: ' + p);
+  }
+}
 
 /* 2. budgets */
 const budget = (rel, max) => {
@@ -49,6 +52,7 @@ const budget = (rel, max) => {
   else if (s > max) fail(`${rel} is ${s} bytes > ${max}`);
   else ok(`${rel} ${(s / KB).toFixed(1)} KB <= ${max / KB} KB`);
 };
+budget('assets/favicon.svg', 2 * KB);
 budget('assets/hero-background.mp4', 2 * 1024 * KB);
 budget('assets/hero-poster.webp', 60 * KB);
 budget('assets/og-cover.png', 150 * KB);

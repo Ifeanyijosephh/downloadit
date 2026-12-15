@@ -19,7 +19,7 @@ const url = args.find((a) => /^https?:\/\//.test(a)) || '';
 const isResolve = args.includes('--dump-json');
 const marker = process.env.FAKE_MARKER;
 const oIdx = args.indexOf('-o');
-const outArg = oIdx >= 0 ? args[oIdx + 1] : '-';
+const outArg = oIdx >= 0 ? args[oIdx + 1].replace('%(ext)s', args.includes('-x') ? 'mp3' : 'mp4') : '-';
 const toFile = !!outArg && outArg !== '-';
 
 function main() {
@@ -29,6 +29,14 @@ function main() {
   }
 
   if (isResolve) {
+    if (url === 'https://m.tiktok.com/v/123.html') {
+      console.error('ERROR: Connection timed out');
+      process.exit(1);
+    }
+    if (url === 'https://m.tiktok.com/v/456.html') {
+      console.error('ERROR: Your IP address is blocked from accessing this post');
+      process.exit(1);
+    }
     if (url.includes('private')) {
       console.error('ERROR: [youtube] This video is private');
       process.exit(1);
@@ -43,7 +51,8 @@ function main() {
       return;
     }
     const meta = {
-      title: 'Fake <Video> "Title"',
+      ...(url.includes('tiktok.com/v/789') ? { formats: [{ format_id: 'fixture' }] } : {}),
+      title: url === 'https://www.tiktok.com/share/video/123' ? 'Recovered' : 'Fake <Video> "Title"',
       uploader: 'Fake Author',
       duration: 120,
       width: 1280,
@@ -54,6 +63,12 @@ function main() {
     process.exit(0);
   }
 
+  // This fixture is downloadable only from the resolved metadata.
+  if (url.includes('tiktok.com/v/789')) process.exit(1);
+  if (args.includes('--load-info-json')) {
+    const info = JSON.parse(fs.readFileSync(0, 'utf8'));
+    if (info.formats[0].format_id !== 'fixture') process.exit(1);
+  }
   /* download (-o -) */
   if (url.includes('hang') || url.includes('disconnect')) {
     process.on('SIGTERM', () => {

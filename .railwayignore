@@ -1,0 +1,10 @@
+.git/
+node_modules/
+tmp/
+.env
+.env.*
+*.log
+dist/
+tools/
+test-support/
+*.test.js

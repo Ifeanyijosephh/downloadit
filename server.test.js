@@ -25,6 +25,13 @@ test('validateUrl accepts allowlisted hosts incl. subdomains', () => {
   assert.equal(validateUrl('https://vm.tiktok.com/x').ok, true);
 });
 
+test('TikTok mobile post links drop sharing identifiers and retain the post ID', () => {
+  const base = 'https://m.tiktok.com/v/7717212355855256854.html';
+  assert.equal(validateUrl(base + '?user_id=123&share_item_id=456#section').url, base);
+  const short = 'https://vm.tiktok.com/example/?a=1';
+  assert.equal(validateUrl(short).url, short);
+});
+
 test('validateUrl rejects bad protocol, credentials, foreign hosts', () => {
   assert.equal(validateUrl('ftp://youtube.com/x').code, 'INVALID_URL');
   assert.equal(validateUrl('not a url').code, 'INVALID_URL');
@@ -66,7 +73,7 @@ test('classifyResolveError maps engine output to codes + statuses', () => {
 
 test('MIME includes woff2, webp, ico, mp4, webm, mjs', () => {
   for (const k of ['.woff2', '.webp', '.ico', '.mp4', '.webm', '.mjs']) assert.ok(MIME[k], k);
-  assert.ok(!('.svg' in MIME), 'no svg mime expected');
+  assert.equal(MIME['.svg'], 'image/svg+xml');
 });
 
 /* ------------------------------------------------------------- live HTTP */

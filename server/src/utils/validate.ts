@@ -34,6 +34,11 @@ export function validateUrl(input: unknown): UrlCheck {
       message: `${host} is not a supported platform.`,
     };
   }
+  // TikTok's mobile share query contains tracking identifiers. The path already identifies the post.
+  if (host === 'm.tiktok.com' && /^\/v\/\d+\.html$/.test(url.pathname)) {
+    url.search = '';
+    url.hash = '';
+  }
   return { ok: true, platform: platform.name, url: url.href };
 }
 

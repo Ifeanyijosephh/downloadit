@@ -93,7 +93,7 @@ export async function apiResolve(url, { signal } = {}) {
     res = await fetch('/api/resolve', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url }),
+      body: JSON.stringify({ url, prepare: true }),
       signal,
     });
   } catch (err) {
@@ -112,13 +112,13 @@ export async function apiResolve(url, { signal } = {}) {
  * POST /api/download. Streams the body, reporting progress, and rejects a
  * non-ok response before any bytes are consumed (§4.7).
  */
-export async function apiDownload({ url, format }, { signal, onProgress } = {}) {
+export async function apiDownload({ url, format, ticket }, { signal, onProgress } = {}) {
   let res;
   try {
-    res = await fetch('/api/download', {
+    res = await fetch(ticket ? '/api/prepared' : '/api/download', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url, format }),
+      body: JSON.stringify(ticket ? { ticket } : { url, format }),
       signal,
     });
   } catch (err) {
@@ -137,8 +137,44 @@ export async function apiDownload({ url, format }, { signal, onProgress } = {}) 
     if (value) {
       chunks.push(value);
       received += value.length;
-      if (onProgress && total > 0) onProgress(Math.min(100, Math.round((received / total) * 100)));
+      // A chunk still signals activity when the stream has no Content-Length.
+      onProgress?.(total > 0 ? Math.min(100, Math.floor((received / total) * 100)) : null, received, total);
     }
   }
   return new Blob(chunks, { type: res.headers.get('Content-Type') || 'application/octet-stream' });
+}
+
+// Each line is one server event. A network chunk can span several events
+// or contain only part of one.
+export async function apiPrepare({ url, format, source }, { signal, onUpdate }) {
+  const response = await fetch('/api/download', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url, format, source, prepare: true }),
+    signal,
+  });
+  if (!response.ok) throw await readError(response);
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let pending = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) throw new ApiError('STREAM_ABORTED', 'Preparation stopped.');
+    const lines = (pending + value).split('\n');
+    pending = lines.pop();
+    for (const line of lines) {
+      if (!line) continue;
+      const event = JSON.parse(line);
+      if (event.stage === 'error') throw new ApiError(event.code, event.hint);
+      if (event.stage === 'ready' && event.ticket) return event;
+      onUpdate(event);
+    }
+  }
+}
+
+export function discardPrepared(ticket) {
+  return fetch('/api/prepared', {
+    method: 'POST', keepalive: true,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ticket, discard: true }),
+  }).catch(() => {});
 }

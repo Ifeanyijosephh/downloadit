@@ -1,4 +1,4 @@
-/** MIME map for served static assets (§9.13). No image/svg+xml — no .svg ships. */
+/** MIME map for served static assets (§9.13). */
 export const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -8,6 +8,7 @@ export const MIME: Record<string, string> = {
   '.woff2': 'font/woff2',
   '.woff': 'font/woff',
   '.ttf': 'font/ttf',
+  '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.webp': 'image/webp',
   '.jpg': 'image/jpeg',

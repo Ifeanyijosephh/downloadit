@@ -1,0 +1,12 @@
+**
+!Dockerfile
+!package.json
+!package-lock.json
+!server.js
+!server/
+!server/src/
+!server/src/**
+!public/
+!public/**
+**/.env*
+**/*.log

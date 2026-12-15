@@ -1,15 +1,16 @@
-/** POST /api/download — stream engine stdout with a single settlement path (§9.7-9.10). */
+import { createInterface } from 'node:readline';
+import { progressReader, type PreparationStore } from '../utils/preparation.ts';
+/** POST /api/download — send the finished file after merging or conversion. */
 import type { Request, Response } from 'express';
 import type { ChildProcess } from 'node:child_process';
-import { createReadStream, statSync, unlink } from 'node:fs';
+import { mkdtempSync, rm, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import type { Config } from '../config.ts';
 import { validateUrl, sanitizeFilename } from '../utils/validate.ts';
 import { classifyResolveError } from '../utils/classify.ts';
-import { spawnDownload, spawnDownloadToFile, hasYtDlp, hasFfmpeg } from '../utils/engine.ts';
+import { spawnDownloadToFile, hasYtDlp, hasFfmpeg } from '../utils/engine.ts';
 import { applySecurityHeaders } from '../utils/security.ts';
 import { clientIp } from '../utils/ip.ts';
 import type { RateLimiter } from '../utils/rate-limit.ts';
@@ -19,6 +20,8 @@ const Body = z.object({
   url: z.string(),
   format: z.enum(['mp4', 'mp3']),
   filename: z.string().optional(),
+  source: z.uuid().optional(),
+  prepare: z.boolean().optional(),
 });
 
 const sendJsonError = (res: Response, status: number, code: string, hint: string): void => {
@@ -27,7 +30,7 @@ const sendJsonError = (res: Response, status: number, code: string, hint: string
   res.status(status).json({ code, hint });
 };
 
-export function downloadController(cfg: Config, limiter: RateLimiter, queue: Queue) {
+export function downloadController(cfg: Config, limiter: RateLimiter, queue: Queue, store: PreparationStore) {
   return (req: Request, res: Response): void => {
     const decision = limiter.hit(clientIp(req, cfg));
     if (!decision.allowed) {
@@ -57,227 +60,132 @@ export function downloadController(cfg: Config, limiter: RateLimiter, queue: Que
       return;
     }
 
-    const job = queue.add(clientIp(req, cfg), { url: check.url, format });
+    const { prepare, source } = parsed.data;
+    queue.prune(60_000);
+    const job = queue.add(clientIp(req, cfg), { format });
     queue.take(job.ip); // mark active (concurrency 1 per IP)
 
-    // MP4: let the engine merge video+audio into a temp file, then stream it.
-    // (yt-dlp cannot merge into a stdout pipe, so separate-stream videos need this.)
-    if (format === 'mp4') {
-      const tmpPath = join(tmpdir(), `dl-${randomBytes(8).toString('hex')}.mp4`);
-      let mchild: ChildProcess;
-      try {
-        mchild = spawnDownloadToFile(cfg, check.url, 'mp4', tmpPath);
-      } catch {
-        queue.fail(job.id, 'ENGINE_UNAVAILABLE');
-        sendJsonError(res, 503, 'ENGINE_UNAVAILABLE', 'The download engine is not available.');
-        return;
-      }
-
-      let mSettled = false;
-      let mHeaders = false;
-      const mErr: Buffer[] = [];
-      mchild.stderr?.on('data', (d: Buffer) => mErr.push(d));
-
-      const cleanup = (): void => { try { unlink(tmpPath, () => {}); } catch { /* ignore */ } };
-      const mkill = (): void => {
-        if (mchild.exitCode === null && mchild.signalCode === null) {
-          mchild.kill('SIGTERM');
-          const t = setTimeout(() => mchild.kill('SIGKILL'), 5000);
-          t.unref?.();
-          mchild.on('close', () => clearTimeout(t));
-        }
-      };
-      const mfail = (code: string, hint: string, status: number): void => {
-        if (mSettled || mHeaders) return;
-        mSettled = true;
-        clearTimeout(total);
-        mkill();
-        cleanup();
-        queue.fail(job.id, code);
-        sendJsonError(res, status, code, hint);
-      };
-
-      const total = setTimeout(() => {
-        if (mHeaders) { mSettled = true; mkill(); cleanup(); queue.fail(job.id, 'STREAM_ABORTED'); res.destroy(); }
-        else mfail('TIMEOUT', 'The download timed out.', 504);
-      }, cfg.downloadTimeoutMs);
-
-      res.on('close', () => {
-        if (!res.writableFinished) {
-          if (!mSettled) { mSettled = true; queue.fail(job.id, 'CLIENT_DISCONNECTED'); }
-          mkill();
-          cleanup();
-        }
-      });
-
-      mchild.on('error', (err) => mfail('ENGINE_ERROR', `Could not start the engine: ${err.message}`, 500));
-
-      mchild.on('close', (code) => {
-        clearTimeout(total);
-        if (code !== 0) {
-          const text = Buffer.concat(mErr).toString('utf8');
-          if (text) {
-            const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-            const errLine = lines.find((l) => /^ERROR\b/i.test(l)) || lines[lines.length - 1] || '';
-            console.error(`[download] engine stderr: ${errLine}`);
-          }
-          const c = classifyResolveError(text);
-          mfail(c.code, c.hint, c.http);
-          return;
-        }
-        let size = 0;
-        try { size = statSync(tmpPath).size; } catch { size = 0; }
-        if (size === 0) { mfail('EMPTY_RESPONSE', 'The engine returned no data.', 502); return; }
-
-        const filename = sanitizeFilename(parsed.data.filename || check.platform, 'download');
-        mHeaders = true;
-        applySecurityHeaders(res, cfg);
-        res.status(200);
-        res.setHeader('Content-Type', 'video/mp4');
-        res.setHeader('Content-Length', String(size));
-        res.setHeader('Content-Disposition', `attachment; filename="${filename}.mp4"`);
-        res.setHeader('Cache-Control', 'no-store');
-
-        const rs = createReadStream(tmpPath);
-        rs.on('error', () => { if (!mSettled) { mSettled = true; queue.fail(job.id, 'STREAM_ABORTED'); } cleanup(); res.destroy(); });
-        rs.on('close', cleanup);
-        rs.pipe(res);
-        res.on('finish', () => { if (!mSettled) { mSettled = true; queue.complete(job.id); } cleanup(); });
-      });
+    let dir: string;
+    try {
+      dir = mkdtempSync(join(tmpdir(), 'downloadit-'));
+    } catch {
+      queue.fail(job.id, 'TEMP_STORAGE');
+      sendJsonError(res, 500, 'TEMP_STORAGE', 'Temporary storage is unavailable.');
       return;
     }
+    const cleanup = () => rm(dir, { recursive: true, force: true, maxRetries: 3 }, (err) => {
+      if (err) console.error('[download] temporary file cleanup failed', err.code);
+    });
 
     let child: ChildProcess;
     try {
-      child = spawnDownload(cfg, check.url, format);
-    } catch (e) {
+      // A TikTok retry can use the same preview without fetching the post again.
+      const getSource = check.platform === 'tiktok' ? store.metadata.peek : store.metadata.take;
+      const cached = source ? getSource(source) : undefined;
+      child = spawnDownloadToFile(cfg, check.url, format, join(dir, 'media.%(ext)s'),
+        cached?.url === check.url ? cached.json : undefined, prepare);
+    } catch {
+      cleanup();
       queue.fail(job.id, 'ENGINE_UNAVAILABLE');
       sendJsonError(res, 503, 'ENGINE_UNAVAILABLE', 'The download engine is not available.');
       return;
     }
 
-    let sentBytes = 0;
-    let headersSent = false;
+    let stderr = '';
     let settled = false;
-    let lastByteAt = Date.now();
+    let closed = false;
+    let retained = false;
+    const send = (data: object) => res.write(JSON.stringify(data) + '\n');
+    if (prepare && child.stdout) {
+      res.set({ 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+      send({ stage: 'starting' });
+      const parse = progressReader();
+      createInterface({ input: child.stdout }).on('line', line => {
+        const update = parse(line);
+        if (update && !settled && !res.writableNeedDrain) send(update);
+      });
+    }
+    child.stderr?.on('data', (chunk: Buffer) => {
+      stderr = (stderr + chunk.toString()).slice(-16384);
+    });
 
-    const kill = (): void => {
-      if (child.exitCode === null && child.signalCode === null) {
-        child.kill('SIGTERM');
-        const t = setTimeout(() => child.kill('SIGKILL'), 5000);
-        t.unref?.();
-        child.on('close', () => clearTimeout(t));
-      }
-    };
-
-    const timers: NodeJS.Timeout[] = [];
-
-    // One guarded settlement path for every failure mode (§13).
-    const failPreByte = (code: string, hint: string, status: number): void => {
-      if (settled || headersSent) return;
-      settled = true;
-      timers.forEach(clearTimeout);
-      kill();
-      queue.fail(job.id, code);
-      sendJsonError(res, status, code, hint);
-    };
-
-    const failPostByte = (): void => {
-      // After the first byte we can no longer send JSON; tear down so the client
-      // never mistakes a partial stream for a complete file (§9.7, §4.4).
+    // Wait for the writer to close before deleting partial files.
+    const finish = (error?: string) => {
       if (settled) return;
       settled = true;
-      timers.forEach(clearTimeout);
-      kill();
-      queue.fail(job.id, 'STREAM_ABORTED');
-      res.destroy();
+      clearTimeout(timer);
+      if (error) queue.fail(job.id, error);
+      else queue.complete(job.id);
+      if (closed) { if (!retained) cleanup(); return; }
+      child.kill('SIGTERM');
+      const force = setTimeout(() => child.kill('SIGKILL'), 5000);
+      force.unref();
+      child.once('close', () => clearTimeout(force));
     };
-
-    // Watchdogs: total + idle (stall) (§4.2, §4.3).
-    timers.push(
-      setTimeout(() => (sentBytes ? failPostByte() : failPreByte('TIMEOUT', 'The download timed out.', 504)), cfg.downloadTimeoutMs),
-    );
-    const stall = setInterval(() => {
-      if (Date.now() - lastByteAt > cfg.downloadIdleTimeoutMs) {
-        if (sentBytes) failPostByte();
-        else failPreByte('STALL', 'The engine produced no data; treated as a stall.', 504);
-      }
-    }, 1000);
-    timers.push(stall as unknown as NodeJS.Timeout);
-
-    // Kill on real client disconnect / server shutdown (§9.8). Note: req 'close'
-    // fires as soon as the (buffered) request body is consumed, so we key off the
-    // response socket closing before the response finished instead.
-    const onClientGone = (): void => {
-      if (!settled) {
-        settled = true;
-        queue.fail(job.id, 'CLIENT_DISCONNECTED');
-      }
-      kill();
+    const fail = (status: number, code: string, hint: string) => {
+      if (settled) return;
+      finish(code);
+      if (prepare) res.end(JSON.stringify({ stage: 'error', code, hint }) + '\n');
+      else if (res.headersSent) res.destroy();
+      else sendJsonError(res, status, code, hint);
     };
-    res.on('close', () => {
-      if (!res.writableFinished) onClientGone();
+    const timer = setTimeout(() => fail(504, 'TIMEOUT', 'The download timed out.'), cfg.downloadTimeoutMs);
+    res.once('close', () => {
+      if (!res.writableFinished) finish('CLIENT_DISCONNECTED');
     });
-
-    const stderrChunks: Buffer[] = [];
-    child.stderr?.on('data', (d: Buffer) => stderrChunks.push(d));
-
-    child.on('error', (err) => {
-      failPreByte('ENGINE_ERROR', `Could not start the engine: ${err.message}`, 500);
-    });
-
-    child.stdout?.on('data', (chunk: Buffer) => {
-      if (!headersSent) {
-        headersSent = true;
-        const filename = sanitizeFilename(parsed.data.filename || check.platform, 'download');
-        applySecurityHeaders(res, cfg);
-        res.status(200);
-        res.setHeader('Content-Type', format === 'mp3' ? 'audio/mpeg' : 'video/mp4');
-        res.setHeader('Content-Disposition', `attachment; filename="${filename}.${format}"`);
-        res.setHeader('Cache-Control', 'no-store');
-        res.setHeader('X-Accel-Buffering', 'no');
-      }
-      sentBytes += chunk.length;
-      lastByteAt = Date.now();
-
-      // Backpressure: pause the child until the socket drains (§9.9).
-      const ok = res.write(chunk, (werr) => {
-        const code = (werr as NodeJS.ErrnoException | undefined)?.code;
-        if (werr && code !== 'EPIPE' && code !== 'ERR_STREAM_WRITE_AFTER_END') {
-          failPostByte();
-        }
-      });
-      if (!ok) child.stdout?.pause();
-    });
-    res.on('drain', () => child.stdout?.resume());
-
-    child.on('close', (code) => {
-      timers.forEach((t) => clearTimeout(t));
-      clearInterval(stall);
-      if (!headersSent) {
-        // Engine exited before producing a byte -> a real error we can report.
-        const text = Buffer.concat(stderrChunks).toString('utf8');
-        if (text) {
-          const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-          const errLine = lines.find((l) => /^ERROR\b/i.test(l)) || lines[lines.length - 1] || '';
-          console.error(`[download] engine stderr: ${errLine}`);
-        }
-        if (code === 0) {
-          failPreByte('EMPTY_RESPONSE', 'The engine returned no data.', 502);
-        } else {
-          const c = classifyResolveError(text);
-          failPreByte(c.code, c.hint, c.http);
-        }
+    child.once('error', () => fail(503, 'ENGINE_ERROR', 'Could not start the engine.'));
+    child.once('close', (code) => {
+      closed = true;
+      if (settled) return cleanup();
+      if (code !== 0) {
+        const reason = classifyResolveError(stderr);
+        fail(reason.http, reason.code, reason.hint);
         return;
       }
-      // We already streamed bytes.
-      if (code === 0) {
-        settled = true;
-        queue.complete(job.id);
-        res.end();
-      } else {
-        failPostByte();
+      const path = join(dir, 'media.' + format);
+      let size = 0;
+      try { size = statSync(path).size; } catch { /* Missing output is an engine failure. */ }
+      if (!size) {
+        fail(502, 'EMPTY_RESPONSE', 'The engine returned no data.');
+        return;
       }
+      const name = sanitizeFilename(parsed.data.filename || check.platform);
+      if (prepare) {
+        const ticket = store.files.put({ path, name: name + '.' + format, cleanup });
+        retained = true;
+        finish();
+        res.end(JSON.stringify({ stage: 'ready', ticket, size }) + '\n');
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.setTimeout(cfg.downloadIdleTimeoutMs, () => fail(504, 'STALL', 'The file transfer stalled.'));
+      res.download(path, name + '.' + format, { acceptRanges: false, cacheControl: false }, (err) => {
+        if (err) fail(500, 'STREAM_ABORTED', 'The file transfer was interrupted.');
+        else finish();
+      });
+    });
+  };
+}
+
+// A ticket is single use. It never contains the filename, URL or filesystem path.
+export function preparedController(cfg: Config, store: PreparationStore) {
+  return (req: Request, res: Response) => {
+    const item = store.files.take(req.body?.ticket);
+    if (!item) {
+      res.status(410).json({ code: 'EXPIRED', hint: 'The prepared file expired.' });
+      return;
+    }
+    if (req.body.discard === true) {
+      item.cleanup();
+      res.sendStatus(204);
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.setTimeout(cfg.downloadIdleTimeoutMs, () => res.destroy());
+    res.download(item.path, item.name, { acceptRanges: false, cacheControl: false }, err => {
+      item.cleanup();
+      if (err && !res.headersSent) sendJsonError(res, 500, 'STREAM_ABORTED', 'Transfer interrupted.');
+      else if (err) res.destroy();
     });
   };
 }

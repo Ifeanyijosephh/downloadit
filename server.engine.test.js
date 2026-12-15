@@ -19,7 +19,7 @@ const FAKE = join(ROOT, 'test-support', 'fake-engine.js');
 const MARKER = join(mkdtempSync(join(tmpdir(), 'di-marker-')), 'killed.txt');
 process.env.FAKE_MARKER = MARKER;
 
-const cfg = { ...loadConfig(), ytDlpPath: FAKE, ffmpegPath: '', resolveTimeoutMs: 1500, downloadIdleTimeoutMs: 60000, downloadTimeoutMs: 60000 };
+const cfg = { ...loadConfig(), ytDlpPath: FAKE, ffmpegPath: join(dirname(MARKER), 'missing-ffmpeg'), resolveTimeoutMs: 1500, downloadIdleTimeoutMs: 60000, downloadTimeoutMs: 60000 };
 const app = createApp(cfg);
 
 let server;
@@ -124,4 +124,143 @@ test('client disconnect kills the engine (marker written)', async () => {
     await new Promise((r) => setTimeout(r, 100));
   }
   assert.ok(ok, 'engine should have been killed on disconnect');
+});
+
+test('real engine converts a combined stream into MP4 video and MP3 audio', { timeout: 60000 }, async (t) => {
+  const { execFileSync, spawnSync } = await import('node:child_process');
+  const { once } = await import('node:events');
+  const { execResolve, spawnDownloadToFile, hasYtDlp, resolveFfmpeg } = await import('./server/src/utils/engine.ts');
+  const runtime = loadConfig();
+  const ffmpeg = resolveFfmpeg(runtime);
+  if (!ffmpeg || !hasYtDlp(runtime) || spawnSync('ffprobe', ['-version']).status !== 0) {
+    return t.skip('requires yt-dlp, ffmpeg and ffprobe');
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), 'di-clip-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const clip = execFileSync(ffmpeg, [
+    '-v', 'error', '-f', 'lavfi', '-i', 'color=size=160x90:duration=1',
+    '-f', 'lavfi', '-i', 'sine=duration=1', '-c:v', 'libx264', '-c:a', 'aac',
+    '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1',
+  ]);
+  const source = createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': clip.length });
+    res.end(clip);
+  });
+  source.listen(0, '127.0.0.1');
+  await once(source, 'listening');
+  t.after(() => source.close());
+  const url = 'http://127.0.0.1:' + source.address().port + '/clip.mp4';
+  assert.equal((await execResolve(runtime, url)).title, 'clip');
+  for (const format of ['mp4', 'mp3']) {
+    const stem = join(dir, 'test-' + format);
+    const child = spawnDownloadToFile(runtime, url, format, stem + '.%(ext)s');
+    let stderr = '';
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    const [exit] = await once(child, 'close');
+    assert.equal(exit, 0, stderr);
+    const output = execFileSync('ffprobe', [
+      '-v', 'error', '-show_entries', 'stream=codec_name:format=format_name',
+      '-of', 'json', stem + '.' + format,
+    ]);
+    const probe = JSON.parse(output);
+    assert.ok(probe.format.format_name.split(',').includes(format));
+    assert.deepEqual(probe.streams.map(s => s.codec_name).sort(), format === 'mp3' ? ['mp3'] : ['aac', 'h264']);
+  }
+});
+
+test('preparation streams progress and hands off the file exactly once', async () => {
+  const url = 'https://www.youtube.com/watch?v=ok';
+  const res = await post('/api/download', { url, format: 'mp4', prepare: true });
+  assert.match(res.headers.get('content-type'), /application\/x-ndjson/);
+  const events = (await res.text()).trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(events[0].stage, 'starting');
+  assert.equal(events.at(-1).stage, 'ready');
+  const { ticket, size } = events.at(-1);
+  assert.equal(size, 20000);
+  const file = await post('/api/prepared', { ticket });
+  assert.equal(file.status, 200);
+  assert.equal((await file.arrayBuffer()).byteLength, size);
+  assert.equal((await post('/api/prepared', { ticket })).status, 410);
+});
+
+test('discarding a background file invalidates its ticket', async () => {
+  const res = await post('/api/download', { url: 'https://youtu.be/ok', format: 'mp4', prepare: true });
+  const { ticket } = JSON.parse((await res.text()).trim().split('\n').at(-1));
+  assert.equal((await post('/api/prepared', { ticket, discard: true })).status, 204);
+  assert.equal((await post('/api/prepared', { ticket })).status, 410);
+});
+
+test('progress combines tracks and keeps missing totals indeterminate', async () => {
+  const { progressReader } = await import('./server/src/utils/preparation.ts');
+  const parse = progressReader();
+  parse('sizes [300,100]');
+  assert.deepEqual(parse('bytes finished 300 300'), { stage: 'fetching', received: 300, total: 400 });
+  assert.deepEqual(parse('bytes downloading 50 100'), { stage: 'fetching', received: 350, total: 400 });
+  parse('sizes []');
+  assert.equal(parse('bytes downloading 42 NA').total, null);
+});
+
+test('TikTok media resumes across three interrupted responses without losing bytes', { timeout: 60000 }, async t => {
+  const { once } = await import('node:events');
+  const { spawnDownloadToFile, hasYtDlp } = await import('./server/src/utils/engine.ts');
+  const runtime = loadConfig();
+  if (!hasYtDlp(runtime)) return t.skip('requires yt-dlp');
+
+  const dir = mkdtempSync(join(tmpdir(), 'di-resume-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const data = Buffer.alloc(65536);
+  for (let i = 0; i < data.length; i++) data[i] = i % 251;
+  const offsets = [];
+  const source = createServer((req, res) => {
+    const start = Number(req.headers.range?.match(/^bytes=(\d+)-/)?.[1] || 0);
+    offsets.push(start);
+    res.writeHead(start ? 206 : 200, {
+      'Content-Type': 'video/mp4', 'Content-Length': data.length - start,
+      'Accept-Ranges': 'bytes', 'Connection': 'close',
+      ...(start ? { 'Content-Range': 'bytes ' + start + '-' + (data.length - 1) + '/' + data.length } : {}),
+    });
+    // Close early three times, then return the entire remaining range.
+    res.end(data.subarray(start, offsets.length <= 3 ? start + 16384 : data.length));
+  });
+  source.listen(0, '127.0.0.1');
+  await once(source, 'listening');
+  t.after(() => source.close());
+  const metadata = JSON.stringify({
+    id: 'fixture', title: 'Fixture', extractor: 'generic', extractor_key: 'Generic',
+    formats: [{ format_id: 'mp4', ext: 'mp4', vcodec: 'h264', acodec: 'aac',
+      url: 'http://127.0.0.1:' + source.address().port + '/fixture.mp4' }],
+  });
+  const child = spawnDownloadToFile(runtime, 'https://m.tiktok.com/v/123.html',
+    'mp4', join(dir, 'media.%(ext)s'), metadata, true);
+  let stderr = '';
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  child.stdout.resume();
+  const [exit] = await once(child, 'close');
+  assert.equal(exit, 0, stderr);
+  assert.deepEqual(offsets, [0, 16384, 32768, 49152]);
+  assert.deepEqual(readFileSync(join(dir, 'media.mp4')), data);
+});
+
+test('mobile TikTok preview retries a timeout with the same post ID and respects access errors', async () => {
+  const retry = await post('/api/resolve', { url: 'https://m.tiktok.com/v/123.html?source=android' });
+  assert.equal(retry.status, 200);
+  assert.equal((await retry.json()).title, 'Recovered');
+  const blocked = await post('/api/resolve', { url: 'https://m.tiktok.com/v/456.html' });
+  assert.equal(blocked.status, 422);
+  assert.equal((await blocked.json()).code, 'IP_BLOCKED');
+});
+
+test('TikTok retries reuse the preview but each file ticket is single-use', async () => {
+  const url = 'https://m.tiktok.com/v/789.html';
+  const { source } = await (await post('/api/resolve', { url, prepare: true })).json();
+  assert.ok(source);
+  for (let i = 0; i < 2; i++) {
+    const response = await post('/api/download', { url, prepare: true, source, format: 'mp4' });
+    const event = JSON.parse((await response.text()).trim().split('\n').at(-1));
+    assert.equal(event.stage, 'ready');
+    const file = await post('/api/prepared', { ticket: event.ticket });
+    assert.equal((await file.arrayBuffer()).byteLength, 20000);
+    assert.equal((await post('/api/prepared', { ticket: event.ticket })).status, 410);
+  }
 });

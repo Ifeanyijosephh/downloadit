@@ -50,16 +50,13 @@ export function createApp(cfg: Config, deps: ApiDeps = createDeps(cfg)): express
 
   app.use('/api', buildApiRouter(cfg, deps));
 
-  // Static assets under public/ (Range, HEAD, 304, cache rules).
-  app.use(serveStatic(cfg));
+   app.use(serveStatic(cfg));
 
-  // Anything else is a 404.
-  app.use((req: Request, res: Response) => {
+   app.use((req: Request, res: Response) => {
     res.status(404).json({ error: 'NOT_FOUND' });
   });
 
-  // Central error handler: 413 / 400 / 415 / 500 with no stack trace (§9.6).
-  app.use((err: Error & { type?: string; status?: number }, req: Request, res: Response, next: NextFunction) => {
+   app.use((err: Error & { type?: string; status?: number }, req: Request, res: Response, next: NextFunction) => {
     if (res.headersSent) return next(err);
     if (err.type === 'entity.too.large') {
       res.status(413).json({ code: 'PAYLOAD_TOO_LARGE', hint: 'The request body is too large.' });

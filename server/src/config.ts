@@ -8,6 +8,7 @@ export interface Config {
   ytDlpPath: string;
   ffmpegPath: string;
   resolveTimeoutMs: number;
+  tiktokResolveTimeoutMs: number;
   downloadTimeoutMs: number;
   downloadIdleTimeoutMs: number;
   maxBodyBytes: number;
@@ -32,6 +33,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ytDlpPath: env.YT_DLP_PATH || '',
     ffmpegPath: env.FFMPEG_PATH || '',
     resolveTimeoutMs: num(env.RESOLVE_TIMEOUT_MS, 45000),
+    tiktokResolveTimeoutMs: num(env.TIKTOK_RESOLVE_TIMEOUT_MS, num(env.RESOLVE_TIMEOUT_MS, 75000)),
     downloadTimeoutMs: num(env.DOWNLOAD_TIMEOUT_MS, 300000),
     downloadIdleTimeoutMs: num(env.DOWNLOAD_IDLE_TIMEOUT_MS, 75000),
     maxBodyBytes: num(env.MAX_BODY_BYTES, 16384),

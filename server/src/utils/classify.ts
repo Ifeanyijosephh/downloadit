@@ -9,6 +9,9 @@ export interface Classified {
 export function classifyResolveError(text: string): Classified {
   const s = (text || '').toLowerCase();
 
+  if (/ip address is blocked|ip has been blocked/.test(s)) {
+    return { code: 'IP_BLOCKED', http: 422, hint: 'The platform blocked access from this server.' };
+  }
   if (/timed?\s?out|deadline|operation too slow/.test(s)) {
     return { code: 'TIMEOUT', http: 504, hint: 'The engine took too long to respond. Try again in a moment.' };
   }

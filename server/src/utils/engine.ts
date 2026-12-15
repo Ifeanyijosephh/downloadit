@@ -1,5 +1,8 @@
 /** Engine discovery + subprocess helpers (§9.1, §9.2, §9.16). */
 import { spawn, spawnSync, execFile, type ChildProcess } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { classifyResolveError } from './classify.ts';
+import { platformForHost } from '../platforms.ts';
 import type { Config } from '../config.ts';
 
 export interface EngineTarget {
@@ -18,92 +21,91 @@ const tryRun = (cmd: string, args: string[]): boolean => {
   }
 };
 
-let targetCache: EngineTarget | null | undefined;
+const localEngine = fileURLToPath(new URL('../../../tmp/engine/bin/yt-dlp', import.meta.url));
+let targets = new WeakMap<Config, EngineTarget | null>();
+let ffmpeg = new WeakMap<Config, string | null>();
+let versions = new WeakMap<Config, string | null>();
 
-/** Resolve the yt-dlp command without hanging (§9.1). Result is cached. */
 export function resolveYtDlp(cfg: Config): EngineTarget | null {
-  if (cfg.ytDlpPath) return { cmd: cfg.ytDlpPath, prefix: [] };
-  if (targetCache !== undefined) return targetCache;
-  if (tryRun('yt-dlp', ['--version'])) {
-    targetCache = { cmd: 'yt-dlp', prefix: [] };
-    return targetCache;
-  }
-  if (tryRun('python3', ['-m', 'yt_dlp', '--version'])) {
-    targetCache = { cmd: 'python3', prefix: ['-m', 'yt_dlp'] };
-    return targetCache;
-  }
-  targetCache = null;
-  return null;
+  if (targets.has(cfg)) return targets.get(cfg) ?? null;
+  const candidates = cfg.ytDlpPath ? [{ cmd: cfg.ytDlpPath, prefix: [] }] : [
+    { cmd: localEngine, prefix: [] },
+    { cmd: 'yt-dlp', prefix: [] },
+    { cmd: 'python3', prefix: ['-m', 'yt_dlp'] },
+  ];
+  const target = candidates.find(({ cmd, prefix }) => tryRun(cmd, [...prefix, '--version'])) ?? null;
+  targets.set(cfg, target);
+  return target;
 }
 
 export function resolveFfmpeg(cfg: Config): string | null {
-  if (cfg.ffmpegPath) return cfg.ffmpegPath;
-  if (tryRun('ffmpeg', ['-version'])) return 'ffmpeg';
-  return null;
+  if (!ffmpeg.has(cfg)) {
+    const cmd = cfg.ffmpegPath || 'ffmpeg';
+    ffmpeg.set(cfg, tryRun(cmd, ['-version']) ? cmd : null);
+  }
+  return ffmpeg.get(cfg) ?? null;
 }
 
-let ytDlpCache: boolean | null = null;
-let ffmpegCache: boolean | null = null;
-
-export function hasYtDlp(cfg: Config): boolean {
-  if (ytDlpCache === null) ytDlpCache = resolveYtDlp(cfg) !== null;
-  return ytDlpCache;
-}
-
-export function hasFfmpeg(cfg: Config): boolean {
-  if (ffmpegCache === null) ffmpegCache = resolveFfmpeg(cfg) !== null;
-  return ffmpegCache;
-}
+export const hasYtDlp = (cfg: Config) => resolveYtDlp(cfg) !== null;
+export const hasFfmpeg = (cfg: Config) => resolveFfmpeg(cfg) !== null;
 
 export const _resetEngineCache = (): void => {
-  ytDlpCache = null;
-  ffmpegCache = null;
-  targetCache = undefined;
+  targets = new WeakMap();
+  ffmpeg = new WeakMap();
+  versions = new WeakMap();
 };
 
-let versionCache: string | null | undefined;
-
-/** Cached version string; never blocks >1s and never hangs when absent (§9.16). */
 export function engineVersion(cfg: Config): string | null {
-  if (versionCache !== undefined) return versionCache;
+  if (versions.has(cfg)) return versions.get(cfg) ?? null;
   const target = resolveYtDlp(cfg);
-  if (!target) {
-    versionCache = null;
-    return null;
-  }
-  try {
-    const r = spawnSync(target.cmd, [...target.prefix, '--version'], {
-      timeout: 5000,
-      encoding: 'utf8',
-    });
-    versionCache = r.status === 0 ? (r.stdout || '').trim().split('\n')[0] ?? null : null;
-  } catch {
-    versionCache = null;
-  }
-  return versionCache;
+  if (!target) return null;
+  const result = spawnSync(target.cmd, [...target.prefix, '--version'], { timeout: 5000, encoding: 'utf8' });
+  const version = result.status === 0 ? result.stdout?.trim().split('\n')[0] || null : null;
+  versions.set(cfg, version);
+  return version;
+}
+
+function engineArgs(cfg: Config, target: EngineTarget, url: string): string[] {
+  const tiktok = platformForHost(new URL(url).hostname)?.name === 'tiktok';
+  return [...target.prefix, '--ignore-config', '--no-playlist', '--js-runtimes', 'node',
+    // Preserve partial media across read timeouts. The controller still enforces a total deadline.
+    '--socket-timeout', tiktok ? '25' : '15', '--retries', tiktok ? '6' : '2', '--fragment-retries', '2',
+    ...(tiktok ? ['--continue', '--buffer-size', '8K', '--no-resize-buffer'] : []),
+    ...(cfg.ffmpegPath && hasFfmpeg(cfg) ? ['--ffmpeg-location', cfg.ffmpegPath] : [])];
 }
 
 /** Resolve metadata as JSON via --dump-json (§9.3). Always an argv array. */
-export function execResolve(cfg: Config, url: string): Promise<Record<string, unknown>> {
+export async function execResolve(cfg: Config, url: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
+  const parsed = new URL(url);
+  const tiktok = platformForHost(parsed.hostname)?.name === 'tiktok';
+  const timeout = tiktok ? cfg.tiktokResolveTimeoutMs : cfg.resolveTimeoutMs;
+  const deadline = Date.now() + timeout;
+  try {
+    return await resolveOnce(cfg, url, timeout, signal);
+  } catch (error) {
+    const remaining = deadline - Date.now();
+    const stderr = (error as { stderr?: string }).stderr || '';
+    const reason = classifyResolveError(stderr).code;
+    if (!tiktok || signal?.aborted || remaining < 5000 || !['TIMEOUT', 'NETWORK'].includes(reason)) throw error;
+    // Skip the mobile redirect on a transient failure, keeping the same public post ID.
+    const id = parsed.hostname === 'm.tiktok.com' && parsed.pathname.match(/^\/v\/(\d+)\.html$/)?.[1];
+    return resolveOnce(cfg, id ? 'https://www.tiktok.com/share/video/' + id : url, remaining, signal);
+  }
+}
+
+function resolveOnce(cfg: Config, url: string, timeout: number, signal?: AbortSignal): Promise<Record<string, unknown>> {
   const target = resolveYtDlp(cfg);
   if (!target) {
     return Promise.reject(Object.assign(new Error('ENGINE_UNAVAILABLE'), { engineUnavailable: true }));
   }
-  const args = [
-    ...target.prefix,
-    '--dump-json',
-    '--no-playlist',
-    '--no-warnings',
-    '--socket-timeout',
-    '15',
-    url,
-  ];
+  const args = [...engineArgs(cfg, target, url), '--dump-json', '--', url];
   return new Promise((resolve, reject) => {
     execFile(
       target.cmd,
       args,
       {
-        timeout: cfg.resolveTimeoutMs,
+        signal,
+        timeout,
         maxBuffer: 8 * 1024 * 1024,
         killSignal: 'SIGKILL',
         encoding: 'utf8',
@@ -126,43 +128,37 @@ export function execResolve(cfg: Config, url: string): Promise<Record<string, un
   });
 }
 
-/** Spawn the engine to emit media bytes on stdout (§9.7, §9.10). */
-export function spawnDownload(
-  cfg: Config,
-  url: string,
-  format: 'mp4' | 'mp3',
-): ChildProcess {
-  const target = resolveYtDlp(cfg);
-  if (!target) throw Object.assign(new Error('ENGINE_UNAVAILABLE'), { engineUnavailable: true });
-
-  const args =
-    format === 'mp3'
-      ? [...target.prefix, '-f', 'bestaudio', '-x', '--audio-format', 'mp3', '--no-playlist', '--no-warnings', '-o', '-', url]
-      : // Single pre-merged file only: yt-dlp cannot merge two streams into
-        // stdout, so a bv*+ba selector would always fail for MP4 here.
-        [...target.prefix, '-f', 'best[ext=mp4]/best', '--no-playlist', '--no-warnings', '-o', '-', url];
-
-  return spawn(target.cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
-}
-
-/**
- * Spawn the engine to write a finished file to disk (§9.7 merge path).
- * MP4 needs video+audio merged, which yt-dlp cannot do to stdout, so we let it
- * merge into a temp file (requires ffmpeg) and the controller streams that file.
- */
+// Keep the source extension until FFmpeg finishes conversion or remuxing.
 export function spawnDownloadToFile(
   cfg: Config,
   url: string,
   format: 'mp4' | 'mp3',
-  outPath: string,
+  outputTemplate: string,
+  metadata?: string,
+  progress = false,
 ): ChildProcess {
   const target = resolveYtDlp(cfg);
-  if (!target) throw Object.assign(new Error('ENGINE_UNAVAILABLE'), { engineUnavailable: true });
+  if (!target) throw new Error('ENGINE_UNAVAILABLE');
 
-  const args =
-    format === 'mp3'
-      ? [...target.prefix, '-f', 'bestaudio', '-x', '--audio-format', 'mp3', '--no-playlist', '--no-warnings', '-o', outPath, url]
-      : [...target.prefix, '-f', 'bv*+ba/b', '--merge-output-format', 'mp4', '--no-playlist', '--no-warnings', '-o', outPath, url];
+  const options = format === 'mp3'
+    ? ['-f', 'bestaudio/best', '-x', '--audio-format', 'mp3']
+    : hasFfmpeg(cfg)
+      ? ['-f', 'bv[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b',
+        '--merge-output-format', 'mp4', '--remux-video', 'mp4']
+      : ['-f', 'b[ext=mp4]'];
 
-  return spawn(target.cmd, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+  const reporting = progress ? [
+    '--newline', '--progress', '--progress-delta', '0.2', '--no-simulate',
+    '--print', 'before_dl:sizes %(requested_formats.:.filesize)j',
+    '--progress-template', 'download:bytes %(progress.status)s %(progress.downloaded_bytes)s %(progress.total_bytes)s',
+    '--print', 'post_process:processing %(id)s',
+  ] : ['--no-progress'];
+  const input = metadata ? ['--load-info-json', '-'] : ['--', url];
+  const child = spawn(target.cmd, [...engineArgs(cfg, target, url), ...options, ...reporting, '-o', outputTemplate, ...input],
+    { stdio: [metadata ? 'pipe' : 'ignore', progress ? 'pipe' : 'ignore', 'pipe'] });
+  if (metadata) {
+    child.stdin?.on('error', () => { /* Early process exit is handled by the controller. */ });
+    child.stdin?.end(metadata);
+  }
+  return child;
 }

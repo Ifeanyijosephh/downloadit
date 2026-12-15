@@ -10,6 +10,9 @@
 
 /* ----------------------------------------------------------------- tokens */
 :root {
+  --solar: #ffca64; --solar-glow: #543a15; --solar-base: #211d18;
+  --promo-tint: var(--promo-blue); --promo-light: var(--promo-glow); --promo-surface: var(--promo-base);
+  --promo-ink: #f5f8ff; --promo-base: #101b32; --promo-blue: #87bdff; --promo-glow: #254f96;
   --font-ui: 'Poppins', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: ui-monospace, 'SFMono-Regular', Menlo, monospace;
 
@@ -202,9 +205,12 @@ dialog::backdrop { background: var(--scrim); }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; }
 .icon-btn { width: 40px; height: 40px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--bg-subtle); color: var(--text); font-size: 20px; cursor: pointer; }
 .progress { margin: var(--space-4) 0; }
-.progress-track { height: 8px; border-radius: 999px; background: var(--bg-inset); overflow: hidden; }
-.progress-fill { height: 100%; width: 0%; background: var(--accent); transition: width var(--dur-base) var(--ease); }
-.progress-text { font-size: var(--fs-sm); color: var(--text-muted); margin-top: var(--space-2); }
+.dialog-head h2 { margin: 0; font-size: clamp(1rem, 4vw, 1.3rem); }
+.dialog-head .icon-btn { flex: none; }
+.progress-details { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; margin-top: .7rem; font-variant-numeric: tabular-nums; }
+.progress-track { height: 12px; border-radius: 999px; background: var(--bg-inset); overflow: hidden; }
+.progress-fill { height: 100%; width: 0%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--accent-hover)); transition: width 120ms linear; }
+.progress-text { font-size: var(--fs-lg); color: var(--accent); }
 .download-status { min-height: 1.5em; color: var(--text-muted); font-size: var(--fs-sm); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-3); margin-top: var(--space-4); }
 
@@ -266,38 +272,46 @@ dialog::backdrop { background: var(--scrim); }
   to { opacity: 1; transform: none; }
 }
 
-/* Sponsored promo card — blue & white. */
-.promo-card {
+/* Sponsored services */
+.promos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));
+  gap: var(--space-4);
   margin-top: var(--space-4);
-  display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap;
-  position: relative; overflow: hidden;
-  background: linear-gradient(120deg, var(--accent), var(--accent-strong));
-  color: var(--on-accent);
+}
+.promo-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 37%;
+  align-items: center;
+  gap: var(--space-2);
+  background: radial-gradient(ellipse at 90% 50%, var(--promo-light), transparent 68%), var(--promo-surface);
+  border: 1px solid var(--promo-light);
   border-radius: var(--radius-lg);
-  padding: var(--space-5);
-  box-shadow: var(--shadow-2);
+  padding: clamp(1rem, 2vw, 1.6rem);
+  color: var(--promo-ink);
 }
-.promo-card::after {
-  content: ""; position: absolute; right: -48px; top: -48px;
-  width: 180px; height: 180px; border-radius: 50%;
-  background: var(--on-accent-12);
-}
-.promo-badge {
-  font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em;
-  background: var(--on-accent-22); padding: 0.25rem 0.6rem; border-radius: 999px;
-  align-self: flex-start;
-}
-.promo-body { flex: 1 1 260px; position: relative; z-index: 1; }
-.promo-body h3 { margin: 0.15rem 0; font-size: var(--fs-lg); line-height: 1.25; }
-.promo-body p { margin: 0; opacity: 0.92; font-size: var(--fs-sm); }
+.promo-solar { --promo-tint: var(--solar); --promo-light: var(--solar-glow); --promo-surface: var(--solar-base); }
+.promo-card img { width: 100%; height: auto; object-fit: contain; }
+.promo-body { display: flex; flex-direction: column; align-items: start; align-self: stretch; }
+.promo-badge { color: var(--promo-tint); font-size: .7rem; letter-spacing: .12em; text-transform: uppercase; font-weight: 600; }
+.promo-body h2 { color: inherit; font-size: 1.45rem; margin: .4rem 0; line-height: 1.2; }
+.promo-body p { color: inherit; font-size: var(--fs-sm); margin: 0 0 1rem; }
 .promo-btn {
-  position: relative; z-index: 1;
-  background: var(--on-accent); color: var(--accent-strong);
-  padding: 0.6rem 1.05rem; border-radius: 999px; font-weight: 600; text-decoration: none; white-space: nowrap;
-  box-shadow: var(--shadow-1);
-  transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-base) var(--ease);
+  margin-top: auto;
+  padding: .7rem 1rem;
+  border-radius: 999px;
+  background: var(--promo-tint);
+  color: var(--promo-base);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-decoration: none;
 }
-.promo-btn:hover { transform: translateY(-2px); box-shadow: var(--shadow-2); }
+.promo-btn:hover { background: var(--promo-ink); }
+@media (max-width: 27rem) {
+  .promo-card { grid-template-columns: 1fr; position: relative; }
+  .promo-card img { position: absolute; width: 25%; top: .5rem; right: .75rem; }
+  .promo-body h2 { max-width: 72%; margin-bottom: 1.5rem; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .hero-float-icon { animation: none; }
@@ -305,14 +319,14 @@ dialog::backdrop { background: var(--scrim); }
 }
 
 /* ------------------------------------------------------- glassmorphism ---- */
-.site-header, .card, .result-card, .promo-card, dialog, .theme-toggle, .nav-toggle {
+.site-header, .card, .result-card, dialog, .theme-toggle, .nav-toggle {
   background: var(--glass-bg);
   -webkit-backdrop-filter: blur(16px) saturate(160%);
   backdrop-filter: blur(16px) saturate(160%);
   border: 1px solid var(--glass-brd);
   box-shadow: var(--glass-shadow);
 }
-.card, .result-card, .promo-card { position: relative; }
+.card, .result-card { position: relative; }
 .card::before, .result-card::before {
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
   background: linear-gradient(135deg, var(--glass-sheen), transparent 45%);
@@ -353,12 +367,8 @@ dialog::backdrop { background: var(--scrim); }
 .brand-mark { width: 40px; height: 40px; }
 .btn-icon { width: 24px; height: 24px; }
 
-/* Promo card: strong contrast + 3D lift. */
-.promo-card { transform-style: preserve-3d; }
-.promo-card:hover { transform: translateY(-4px) rotateX(4deg); box-shadow: var(--shadow-3); }
-
 @media (prefers-reduced-motion: reduce) {
-  .card:hover, .plat:hover, .promo-card:hover { transform: none; }
+  .card:hover, .plat:hover { transform: none; }
   .hero-media::before, .hero-media::after, .hero-inner { animation: none; }
 }
 
@@ -468,11 +478,6 @@ html { scroll-behavior: smooth; }
 .section > h2 { margin-bottom: var(--space-5); }
 .promise-grid { gap: var(--space-5); }
 
-/* ------------------------------------------------- promo contrast fix ----- */
-.promo-card { border: 1px solid var(--glass-brd); }
-.promo-body p { opacity: 1; }
-.promo-badge { background: var(--on-accent); color: var(--accent-strong); }
-
 @media (prefers-reduced-motion: reduce) {
   .loader-word span, .marquee-track { animation: none; }
 }
@@ -488,19 +493,6 @@ html { scroll-behavior: smooth; }
 .header-row { padding-top: var(--space-3); padding-bottom: var(--space-3); }
 
 @media (prefers-reduced-motion: reduce) { .brand-arrow { animation: none; } }
-
-/* ------------------------- sponsored card: light font on dark-blue surface -- */
-.promo-card {
-  background: linear-gradient(120deg, var(--accent-soft), var(--bg-inset));
-  color: var(--hero-ink);
-  border: 1px solid var(--accent);
-  box-shadow: var(--shadow-2);
-}
-.promo-body h3, .promo-body p { color: var(--hero-ink); }
-.promo-body p { opacity: 0.92; }
-.promo-badge { background: var(--accent); color: var(--on-accent); }
-.promo-btn { background: var(--accent); color: var(--on-accent); }
-.promo-btn:hover { background: var(--accent-hover); color: var(--on-accent); }
 
 /* How-it-works solid icons (inline Font Awesome Solid, react-icons fa6s). */
 .step-svg { color: var(--accent); }
