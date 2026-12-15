@@ -280,6 +280,8 @@ dialog::backdrop { background: var(--scrim); }
   margin-top: var(--space-4);
 }
 .promo-card {
+  position: relative; /* Anchors the background icons */
+  overflow: hidden;   /* Clips icons that drift near edges */
   display: grid;
   grid-template-columns: minmax(0, 1fr) 37%;
   align-items: center;
@@ -290,12 +292,114 @@ dialog::backdrop { background: var(--scrim); }
   padding: clamp(1rem, 2vw, 1.6rem);
   color: var(--promo-ink);
 }
-.promo-solar { --promo-tint: var(--solar); --promo-light: var(--solar-glow); --promo-surface: var(--solar-base); }
-.promo-card img { width: 100%; height: auto; object-fit: contain; }
-.promo-body { display: flex; flex-direction: column; align-items: start; align-self: stretch; }
-.promo-badge { color: var(--promo-tint); font-size: .7rem; letter-spacing: .12em; text-transform: uppercase; font-weight: 600; }
-.promo-body h2 { color: inherit; font-size: 1.45rem; margin: .4rem 0; line-height: 1.2; }
-.promo-body p { color: inherit; font-size: var(--fs-sm); margin: 0 0 1rem; }
+
+/* Keep foreground content above the floating icons */
+.promo-body,
+.promo-card > img {
+  position: relative;
+  z-index: 1;
+}
+
+.promo-card > img {
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+}
+
+.promo-body {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  align-self: stretch;
+}
+
+.promo-badge {
+  color: var(--promo-tint);
+  font-size: .7rem;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  font-weight: 600;
+}
+
+.promo-body h2 {
+  color: inherit;
+  font-size: 1.45rem;
+  margin: .4rem 0;
+  line-height: 1.2;
+}
+
+.promo-body p {
+  color: inherit;
+  font-size: var(--fs-sm);
+  margin: 0 0 1rem;
+}
+
+/* --- Floating Background Icons --- */
+.promo-bg-icons {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none; /* Ensures icons never block button clicks */
+}
+
+.floating-icon {
+  position: absolute;
+  color: var(--promo-tint);
+  opacity: 0.12; /* Subtle enough to keep text readable */
+  animation: promoFloat 6s ease-in-out infinite;
+}
+
+/* Individual icon positions, sizes, and staggered timings */
+.icon-1 {
+  width: 36px;
+  height: 36px;
+  top: 12%;
+  left: 42%;
+  animation-delay: 0s;
+}
+
+.icon-2 {
+  width: 28px;
+  height: 28px;
+  bottom: 14%;
+  left: 28%;
+  animation-duration: 7s;
+  animation-delay: -2s;
+}
+
+.icon-3 {
+  width: 32px;
+  height: 32px;
+  top: 18%;
+  right: 8%;
+  animation-duration: 5.5s;
+  animation-delay: -1s;
+}
+
+.icon-4 {
+  width: 40px;
+  height: 40px;
+  bottom: 10%;
+  right: 34%;
+  animation-duration: 8s;
+  animation-delay: -3.5s;
+}
+
+@keyframes promoFloat {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-10px) rotate(8deg);
+  }
+}
+
+/* Accessibility: stop movement if user prefers reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .floating-icon {
+    animation: none;
+  }
+}
 .promo-btn {
   margin-top: auto;
   padding: .7rem 1rem;
