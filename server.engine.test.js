@@ -49,6 +49,10 @@ test('resolve success returns clipped metadata and mp4-only formats', async () =
   const j = await (await post('/api/resolve', { url: 'https://www.youtube.com/watch?v=ok' })).json();
   assert.equal(j.platform, 'youtube');
   assert.ok(j.title.length <= 201);
+  assert.equal(j.views, 12540);
+  assert.equal(j.likes, 87);
+  assert.equal(j.comments, 0);
+  assert.equal(j.shares, undefined);
   assert.deepEqual(j.formats, ['mp4']);
 });
 
@@ -178,9 +182,15 @@ test('preparation streams progress and hands off the file exactly once', async (
   assert.equal(events.at(-1).stage, 'ready');
   const { ticket, size } = events.at(-1);
   assert.equal(size, 20000);
+  const preview = base + '/api/preview?ticket=' + ticket;
+  const range = await fetch(preview, { headers: { Range: 'bytes=10-12' } });
+  assert.equal(range.status, 206);
+  assert.equal(range.headers.get('content-type'), 'video/mp4');
+  assert.deepEqual([...new Uint8Array(await range.arrayBuffer())], [10, 11, 12]);
   const file = await post('/api/prepared', { ticket });
   assert.equal(file.status, 200);
   assert.equal((await file.arrayBuffer()).byteLength, size);
+  assert.equal((await fetch(preview)).status, 410);
   assert.equal((await post('/api/prepared', { ticket })).status, 410);
 });
 

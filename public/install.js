@@ -1,6 +1,8 @@
 const installButton = document.querySelector('#installApp');
 const installHelp = document.querySelector('#installHelp');
 const confirmInstall = document.querySelector('#confirmInstall');
+const nativeInstall = document.querySelector('#nativeInstall');
+const openChrome = document.querySelector('#openChrome');
 const steps = document.querySelector('#installSteps');
 const invitation = steps.textContent;
 const dismiss = document.querySelector('#dismissInstall');
@@ -13,6 +15,7 @@ let installing = false;
 let retryOffered = false;
 
 function showDialog(message, retry = false) {
+  nativeInstall.hidden = openChrome.hidden = true;
   retryOffered = retry;
   steps.textContent = message || invitation;
   confirmInstall.hidden = !!message && !retry;
@@ -62,7 +65,12 @@ window.addEventListener('beforeinstallprompt', event => {
   event.preventDefault();
   if (installed) return;
   installPrompt = event;
-  updateOffer();
+  if (installHelp.open && confirmInstall.hidden) {
+    offered = true;
+    showInstallOptions();
+  } else {
+    updateOffer();
+  }
 });
 
 function markInstalled() {
@@ -73,17 +81,40 @@ function markInstalled() {
 }
 window.addEventListener('appinstalled', markInstalled);
 
-function showRetry() {
-  showDialog("Make sure you haven't installed already.", true);
+function showInstallOptions() {
+  if (canInstall()) {
+    showDialog("Make sure you haven't installed already.", true);
+    return;
+  }
+  if (window.isSecureContext === false) {
+    showDialog('Downloadit needs a secure HTTPS connection to install.');
+    return;
+  }
+  if ('HTMLInstallElement' in window && window.top === window.self) {
+    showDialog(invitation);
+    nativeInstall.hidden = false;
+    return;
+  }
+  const ua = navigator.userAgent || '';
+  if (/iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+    showDialog('In Safari, tap Share, then Add to Home Screen and Add.');
+  } else if (/Android/.test(ua) && /; wv\)|Instagram|FBAV|FBAN|GSA\//.test(ua)) {
+    showDialog('Open Downloadit in Chrome to install it outside this in-app browser.');
+    openChrome.href = 'intent://' + window.location.host + '/#Intent;scheme=https;package=com.android.chrome;end';
+    openChrome.hidden = false;
+  } else if ('onbeforeinstallprompt' in window) {
+    // The first tap may precede the browser’s eligibility check.
+    showDialog("Make sure you haven't installed already. The install button will appear here when your browser is ready.");
+  } else {
+    showDialog('This browser does not support direct installation. Open Downloadit in Chrome or Edge.');
+  }
 }
 
-function showManualOption() {
-  const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  showDialog(appleMobile
-    ? 'In Safari, tap Share, then Add to Home Screen and Add.'
-    : 'If available, choose Install app or Add to Home screen from your browser menu.');
-}
+nativeInstall.addEventListener('installresult', event => {
+  if (event.result === 'success') markInstalled();
+  else if (event.result === 'aborted') installHelp.close();
+  else showDialog('The browser could not install Downloadit.');
+});
 
 async function installApp(retry = false) {
   if (installButton.hidden || installing) return;
@@ -92,8 +123,7 @@ async function installApp(retry = false) {
     return;
   }
   if (!canInstall()) {
-    if (retry) showManualOption();
-    else showRetry();
+    showInstallOptions();
     return;
   }
   // Consume the one-use event in the click handler while user activation is valid.
@@ -105,15 +135,15 @@ async function installApp(retry = false) {
   try {
     if (pending) {
       await pending.prompt();
-      if ((await pending.userChoice).outcome === 'accepted') markInstalled();
+      await pending.userChoice; // Only appinstalled confirms installation.
     } else {
       await navigator.install();
       markInstalled();
     }
   } catch (error) {
     if (error.name !== 'AbortError' && !installed) {
-      if (retry) showManualOption();
-      else showRetry();
+      if (retry) showDialog('The browser could not install Downloadit.');
+      else showInstallOptions();
     }
   } finally {
     installing = false;

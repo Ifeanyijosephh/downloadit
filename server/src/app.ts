@@ -24,7 +24,7 @@ export function createApp(cfg: Config, deps: ApiDeps = createDeps(cfg)): express
     const start = Date.now();
     res.on('finish', () => {
       const ms = Date.now() - start;
-      const line = `[${new Date().toISOString()}] ${req.method} ${req.originalUrl} -> ${res.statusCode} (${ms}ms)`;
+      const line = `[${new Date().toISOString()}] ${req.method} ${req.originalUrl.split('?')[0]} -> ${res.statusCode} (${ms}ms)`;
       if (res.statusCode >= 500) console.error(line);
       else console.log(line);
     });

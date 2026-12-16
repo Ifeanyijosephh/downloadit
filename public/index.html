@@ -65,6 +65,8 @@
       <h2 id="installTitle">Install Downloadit</h2>
       <p id="installSteps" aria-live="polite">Add Downloadit to your home screen for quick access to video and audio downloads.</p>
       <button type="button" id="confirmInstall" class="btn btn-primary">Install app</button>
+      <install id="nativeInstall" hidden></install>
+      <a id="openChrome" class="btn btn-primary" hidden>Open in Chrome</a>
       <button id="dismissInstall" class="btn btn-ghost">Not now</button>
     </form>
   </dialog>
@@ -106,11 +108,16 @@
       <button id="retryBtn" type="button" class="btn btn-ghost" hidden>Try again</button>
 
       <article id="resultCard" class="card result-card" hidden>
-        <img id="resThumb" class="result-thumb" alt="" width="160" height="90" referrerpolicy="no-referrer" loading="lazy" decoding="async" hidden />
+        <div class="result-preview">
+          <img id="resThumb" alt="" referrerpolicy="no-referrer" decoding="async" hidden />
+          <video id="resVideo" aria-label="Video preview" playsinline controls preload="metadata" hidden></video>
+          <span id="previewStatus" role="status" hidden></span>
+        </div>
         <div class="result-body">
           <h2 id="resTitle" class="result-title">—</h2>
           <p id="resAuthor" class="result-author"></p>
-          <p id="resMeta" class="result-meta mono"></p>
+          <p id="resMeta" class="result-meta"></p>
+          <ul id="resStats" class="result-stats" aria-label="Video statistics"></ul>
         </div>
         <div class="result-actions">
           <button id="btnMp4" type="button" class="btn btn-primary">

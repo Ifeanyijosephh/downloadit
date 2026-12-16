@@ -204,6 +204,8 @@ function installPage(navigator = {}) {
   const elements = {
     '#installSteps': { textContent: 'Install Downloadit' },
     '#dismissInstall': {},
+    '#nativeInstall': new EventTarget(),
+    '#openChrome': {},
     '#installHelp': {
       showModal() { this.open = true; },
       close() { this.open = false; },
@@ -220,16 +222,17 @@ function installPage(navigator = {}) {
 test('install offer waits for a native prompt and uses it once on click', async () => {
   const { window, dialog, header, confirm, steps } = installPage();
   assert.ok(!header.hidden && !dialog.open);
+  window.onbeforeinstallprompt = null;
   header.dispatchEvent(new Event('click'));
-  assert.ok(dialog.open && !confirm.hidden);
-  assert.equal(steps.textContent, "Make sure you haven't installed already.");
-  assert.equal(confirm.textContent, 'Install anyway');
+  assert.ok(dialog.open && confirm.hidden);
+  assert.match(steps.textContent, /when your browser is ready/);
   let calls = 0;
   const prompt = new Event('beforeinstallprompt', { cancelable: true });
   prompt.prompt = () => { calls++; };
   prompt.userChoice = Promise.resolve({ outcome: 'dismissed' });
   window.dispatchEvent(prompt);
   assert.ok(prompt.defaultPrevented && dialog.open && !confirm.hidden);
+  assert.equal(confirm.textContent, 'Install anyway');
   confirm.dispatchEvent(new Event('click'));
   assert.equal(calls, 1);
   await new Promise(resolve => setImmediate(resolve));
@@ -281,10 +284,9 @@ test('Install anyway retries native installation before falling back', async () 
   assert.ok(!dialog.open);
 });
 
-test('Install anyway provides a home screen option when no native API exists', () => {
+test('iPhone gives the home screen option without an ineffective retry button', () => {
   const { header, confirm, steps } = installPage({ userAgent: 'iPhone' });
   header.dispatchEvent(new Event('click'));
-  confirm.dispatchEvent(new Event('click'));
   assert.match(steps.textContent, /Add to Home Screen/);
   assert.ok(confirm.hidden);
 });

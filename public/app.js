@@ -186,6 +186,63 @@ function friendlyMessage(error) {
 }
 
 /* ----------------------------------------------------------------- render -- */
+const player = $('#resVideo');
+const thumb = $('#resThumb');
+const previewStatus = $('#previewStatus');
+let displayedResult;
+
+function resetPreview(message = '') {
+  if (player.hasAttribute('src')) {
+    player.pause();
+    player.removeAttribute('src');
+    player.load();
+  }
+  player.hidden = true;
+  player.removeAttribute('poster');
+  thumb.hidden = !thumb.hasAttribute('src');
+  previewStatus.textContent = message;
+  previewStatus.hidden = !message;
+  previewStatus.parentElement.hidden = thumb.hidden && !message;
+}
+
+player.addEventListener('error', () => {
+  if (player.hasAttribute('src')) resetPreview('Preview unavailable');
+});
+thumb.addEventListener('error', () => {
+  thumb.removeAttribute('src');
+  thumb.hidden = true;
+  if (player.hidden && previewStatus.hidden) previewStatus.parentElement.hidden = true;
+});
+
+function showResult(result) {
+  displayedResult = result;
+  $('#resTitle').textContent = result.title || 'Untitled';
+  $('#resAuthor').textContent = result.author || '';
+  const details = [];
+  if (result.width && result.height) details.push(result.width + ' × ' + result.height);
+  if (result.live) details.push('Live');
+  else if (result.duration > 0) {
+    const seconds = Math.round(result.duration);
+    details.push(Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0'));
+  }
+  $('#resMeta').textContent = details.join(' · ');
+  const stats = $('#resStats');
+  stats.replaceChildren();
+  for (const [key, label] of Object.entries({ views: 'Views', likes: 'Likes', comments: 'Comments', shares: 'Shares' })) {
+    const count = result[key];
+    if (!Number.isSafeInteger(count) || count < 0) continue;
+    const item = document.createElement('li');
+    const value = document.createElement('strong');
+    value.textContent = count.toLocaleString();
+    item.append(value, ' ' + label);
+    stats.append(item);
+  }
+  $('#btnMp3').hidden = !result.formats?.includes('mp3');
+  if (result.thumbnail?.startsWith('https://')) thumb.src = result.thumbnail;
+  else thumb.removeAttribute('src');
+  resetPreview(result.live ? '' : 'Preparing preview…');
+}
+
 function render() {
   // §4.9: submit disabled unless a non-empty URL and nothing in flight.
   submitBtn.disabled = state.busy || urlInput.value.trim().length === 0;
@@ -199,22 +256,9 @@ function render() {
   // Result card.
   if (state.result) {
     resultCard.hidden = false;
-    $('#resTitle').textContent = state.result.title || 'Untitled';
-    $('#resAuthor').textContent = state.result.author || '';
-    $('#resMeta').textContent = `${state.result.width}×${state.result.height} · ${Math.round(state.result.duration || 0)}s`;
-    const hasMp3 = Array.isArray(state.result.formats) && state.result.formats.includes('mp3');
-    $('#btnMp3').hidden = !hasMp3;
-    const thumb = $('#resThumb');
-    if (state.result.thumbnail && /^https:/.test(state.result.thumbnail)) {
-      if (thumb.src !== state.result.thumbnail) {
-        thumb.onerror = () => { thumb.hidden = true; };
-        thumb.src = state.result.thumbnail;
-        thumb.hidden = false;
-      }
-    } else {
-      thumb.hidden = true;
-    }
+    if (state.result !== displayedResult) showResult(state.result);
   } else {
+    displayedResult = null;
     resultCard.hidden = true;
   }
 
@@ -256,6 +300,7 @@ form.addEventListener('submit', async (e) => {
     if (guard.isStale(run)) return;
     dispatch({ type: 'RESOLVE_OK', payload });
     if (!payload.live) prepare('mp4', payload.source);
+    resultCard.scrollIntoView({ block: 'nearest' });
   } catch (err) {
     if (guard.isStale(run)) return;
     if (err && err.name === 'AbortError') {
@@ -347,6 +392,7 @@ function releasePreparation() {
   const job = preparation;
   preparation = null;
   if (!job) return;
+  resetPreview();
   clearTimeout(job.timeout);
   clearTimeout(job.slow);
   job.ctl.abort();
@@ -375,8 +421,16 @@ function prepare(format, source = state.result?.platform === 'tiktok' ? state.re
     if (preparation !== job) return discardPrepared(ticket);
     job.ticket = ticket;
     job.size = size;
+    if (format === 'mp4' && !job.claimed) {
+      previewStatus.parentElement.hidden = false;
+      previewStatus.hidden = thumb.hidden = true;
+      if (thumb.naturalWidth) player.poster = thumb.src;
+      player.hidden = false;
+      player.src = '/api/preview?ticket=' + encodeURIComponent(ticket);
+    }
   }).catch(error => {
     job.error = error;
+    if (preparation === job && !job.claimed) resetPreview('Preview unavailable');
   }).finally(() => clearTimeout(job.timeout));
   return job;
 }
@@ -384,6 +438,7 @@ function prepare(format, source = state.result?.platform === 'tiktok' ? state.re
 async function startDownload(format) {
   if (state.busy || !state.result) return;
   const run = guard.next();
+  resetPreview();
   dispatch({ type: 'DOWNLOAD_START' });
   dialog.showModal();
   dialogCancel.focus();

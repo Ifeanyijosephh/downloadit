@@ -10,6 +10,10 @@ import { execResolve, hasYtDlp, hasFfmpeg } from '../utils/engine.ts';
 import { clientIp } from '../utils/ip.ts';
 import type { RateLimiter } from '../utils/rate-limit.ts';
 
+function count(value: unknown) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
 const Body = z.object({ url: z.string() });
 
 export function resolveController(cfg: Config, limiter: RateLimiter, store: PreparationStore) {
@@ -63,6 +67,10 @@ export function resolveController(cfg: Config, limiter: RateLimiter, store: Prep
         width,
         height,
         thumbnail: typeof meta.thumbnail === 'string' ? meta.thumbnail : null,
+        views: count(meta.view_count),
+        likes: count(meta.like_count),
+        comments: count(meta.comment_count),
+        shares: count(meta.repost_count),
         platform: check.platform,
         filename: sanitizeFilename(meta.title),
         formats: hasFfmpeg(cfg) ? ['mp4', 'mp3'] : ['mp4'],
