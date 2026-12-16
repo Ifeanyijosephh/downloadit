@@ -7,7 +7,10 @@
 
   <meta name="author" content="Ifeco Digitals" />
   <meta name="generator" content="Ifeco Digitals" />
-  <meta name="application-name" content="DownloadIt" />
+  <meta name="application-name" content="Downloadit" />
+  <meta name="apple-mobile-web-app-title" content="Downloadit" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <script src="/install.js" defer></script>
   <meta property="og:site_name" content="DownloadIt" />
   <meta property="og:title" content="DownloadIt - save any public video" />
   <meta property="og:description" content="Turn a public video URL into a downloadable MP4 or MP3. No account required." />
@@ -18,7 +21,7 @@
   <meta name="theme-color" content="#060a12" media="(prefers-color-scheme: dark)" />
 
   <link rel="icon" type="image/svg+xml" sizes="any" href="/assets/favicon.svg" />
-  <link rel="apple-touch-icon" sizes="180x180" href="/assets/favicon-180.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/app-180.png" />
 
   <!-- Preload the fonts the loader + first paint need, so text shows instantly. -->
   <link rel="preload" href="/fonts/Poppins-Bold.woff2" as="font" type="font/woff2" crossorigin />
@@ -47,8 +50,22 @@
         <a href="#promise">Promise</a>
         <a href="#faq">FAQ</a>
       </nav>
+      <button type="button" id="installApp" class="btn btn-primary install-app" aria-label="Install app Downloadit">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M10 3H5v18h14v-5M17 2v10m-4-4 4 4 4-4M11 18h2"/>
+        </svg>
+        Install app
+      </button>
     </div>
   </header>
+
+  <dialog id="installHelp" aria-labelledby="installTitle">
+    <div class="dialog-head">
+      <h2 id="installTitle">Install Downloadit</h2>
+      <form method="dialog"><button class="icon-btn" aria-label="Close install instructions">×</button></form>
+    </div>
+    <p id="installSteps"></p>
+  </dialog>
 
   <main id="main">
     <!-- Hero -->

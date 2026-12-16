@@ -153,3 +153,26 @@ test('index.html served with CSP and no-cache', async () => {
   assert.match(res.headers.get('cache-control'), /no-cache/);
   await res.text();
 });
+
+test('PWA manifest, launcher icons and root service worker are served', async () => {
+  const page = await (await fetch(base)).text();
+  assert.match(page, /rel="manifest" href="\/manifest.webmanifest"/);
+  const response = await fetch(base + '/manifest.webmanifest');
+  assert.match(response.headers.get('content-type'), /application\/manifest\+json/);
+  const manifest = await response.json();
+  assert.equal(manifest.name, 'Downloadit');
+  assert.equal(manifest.short_name, manifest.name);
+  assert.equal(manifest.display, 'standalone');
+  assert.equal(manifest.start_url, '/');
+  for (const size of [192, 512]) {
+    const icon = manifest.icons.find(item => item.sizes === size + 'x' + size);
+    const png = await fetch(base + icon.src);
+    assert.equal(png.headers.get('content-type'), 'image/png');
+    const bytes = Buffer.from(await png.arrayBuffer());
+    assert.equal(bytes.readUInt32BE(16), size);
+    assert.equal(bytes.readUInt32BE(20), size);
+  }
+  const worker = await fetch(base + '/sw.js');
+  assert.match(worker.headers.get('content-type'), /javascript/);
+  assert.equal(worker.headers.get('cache-control'), 'no-cache');
+});

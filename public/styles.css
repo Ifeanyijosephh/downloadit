@@ -600,3 +600,22 @@ html { scroll-behavior: smooth; }
 
 /* How-it-works solid icons (inline Font Awesome Solid, react-icons fa6s). */
 .step-svg { color: var(--accent); }
+
+.btn.install-app {
+  min-width: 0; height: 44px; padding: 0 14px; gap: 7px;
+  border-radius: 999px; font-size: var(--fs-sm); white-space: nowrap;
+}
+#installSteps { margin: var(--space-4) 0 0; }
+@media (max-width: 880px) {
+  .header-row { gap: 8px; }
+  .install-app { margin-left: auto; }
+}
+@media (max-width: 380px) {
+  .header-row .brand { gap: 4px; }
+  .header-row .brand-mark { width: 30px; }
+  .btn.install-app { padding: 0 10px; }
+  .install-app svg { display: none; }
+}
+@media (display-mode: standalone) {
+  .install-app { display: none; }
+}
