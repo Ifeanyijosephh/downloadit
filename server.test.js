@@ -9,7 +9,7 @@ import { createServer } from 'node:http';
 
 import {
   PLATFORMS, validateUrl, sanitizeFilename, createRateLimiter, parseRange,
-  MIME, classifyResolveError, handler,
+  MIME, classifyResolveError, handler, createApp, loadConfig,
 } from './server.js';
 
 /* ------------------------------------------------------------------ pure */
@@ -175,4 +175,109 @@ test('PWA manifest, launcher icons and root service worker are served', async ()
   const worker = await fetch(base + '/sw.js');
   assert.match(worker.headers.get('content-type'), /javascript/);
   assert.equal(worker.headers.get('cache-control'), 'no-cache');
+});
+
+const paths = ['/', '/twitter-video-downloader', '/tiktok-video-downloader',
+  '/instagram-reels-downloader', '/facebook-video-downloader'];
+
+async function seoServer(t, env) {
+  const app = createServer(createApp(loadConfig(env)));
+  await new Promise(resolve => app.listen(0, '127.0.0.1', resolve));
+  t.after(() => app.close());
+  return 'http://127.0.0.1:' + app.address().port;
+}
+
+test('pages render unique metadata, navigation and one shared downloader before JS', async t => {
+  const host = await seoServer(t, { SITE_URL: 'https://example.org/', GOOGLE_SITE_VERIFICATION: '  abc123  ' });
+  const titles = new Set(), descriptions = new Set(), headings = new Set(), instructions = new Set();
+  for (const path of paths) {
+    const res = await fetch(host + path + '?utm_source=test');
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.doesNotMatch(html, /{{|<body hidden/);
+    const head = html.split('</head>')[0];
+    const title = head.match(/<title>(.+?)<\/title>/)[1];
+    const description = head.match(/name="description" content="([^"]+)"/)[1];
+    titles.add(title);
+    descriptions.add(description);
+    headings.add(html.match(/<h1[^>]*>(.+?)<\/h1>/)[1]);
+    assert.equal(html.match(/<h1\b/g).length, 1);
+    assert.equal(head.match(/name="google-site-verification" content="abc123"/g).length, 1);
+    assert.ok(head.includes('rel="canonical" href="https://example.org' + path + '"'));
+    assert.ok(head.includes('property="og:url" content="https://example.org' + path + '"'));
+    for (const prefix of ['og:', 'twitter:']) {
+      for (const [key, value] of Object.entries({ title, description, image: 'https://example.org/assets/og-cover.png' })) {
+        assert.ok(head.includes('"' + prefix + key + '" content="' + value + '"'));
+      }
+    }
+    assert.match(head, /name="twitter:card" content="summary_large_image"/);
+    assert.equal(html.match(/id="urlForm"/g).length, 1);
+    assert.equal(html.match(/src="\/app.js"/g).length, 1);
+    const steps = html.match(/<ol class="steps">([\s\S]+?)<\/ol>/)[1];
+    assert.equal(steps.match(/<li /g).length, 3);
+    instructions.add(steps);
+    for (const link of paths) assert.ok(html.split('<footer')[1].includes('href="' + link + '"'));
+    for (const img of html.match(/<img\b[^>]*>/g)) assert.match(img, / alt="[^"]*"/);
+    for (const p of PLATFORMS) assert.ok(html.includes('src="' + p.icon + '"'));
+    if (path !== '/') {
+      assert.doesNotMatch(head, /FAQPage/);
+      const redirect = await fetch(host + path + '/', { redirect: 'manual' });
+      assert.equal(redirect.status, 301);
+      assert.equal(redirect.headers.get('location'), path);
+    }
+  }
+  for (const unique of [titles, descriptions, headings, instructions]) assert.equal(unique.size, paths.length);
+});
+
+test('Google token is optional and escaped, and verification files stay unchanged', async t => {
+  const host = await seoServer(t, {});
+  const html = await (await fetch(host)).text();
+  assert.doesNotMatch(html, /google-site-verification/);
+  assert.match(html, /rel="canonical" href="https:\/\/downloadit-production.up.railway.app\/"/);
+  const other = await seoServer(t, { GOOGLE_SITE_VERIFICATION: 'abc"><script>alert(1)</script>' });
+  assert.match(await (await fetch(other)).text(), /abc&quot;&gt;&lt;script&gt;/);
+  for (const alias of ['/index.html', '/%69ndex.html']) {
+    const res = await fetch(host + alias, { redirect: 'manual' });
+    assert.equal(res.headers.get('location'), '/');
+  }
+  const { readdirSync, readFileSync } = await import('node:fs');
+  for (const file of readdirSync('public').filter(f => /^google\w+\.html$/.test(f))) {
+    const res = await fetch(host + '/' + file, { redirect: 'manual' });
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), readFileSync('public/' + file, 'utf8'));
+  }
+  assert.equal((await fetch(host + '/googleunknown.html')).status, 404);
+});
+
+test('homepage JSON-LD matches visible FAQ and application URL', async t => {
+  const host = await seoServer(t, { SITE_URL: 'https://example.org' });
+  const html = await (await fetch(host)).text();
+  const schema = JSON.parse(html.match(/<script type="application\/ld\+json">(.+?)<\/script>/)[1]);
+  assert.equal(schema['@context'], 'https://schema.org');
+  const [app, faq] = schema['@graph'];
+  assert.equal(app['@type'], 'WebApplication');
+  assert.equal(app.url, 'https://example.org/');
+  assert.equal(faq['@type'], 'FAQPage');
+  assert.equal(faq.mainEntity.length, html.match(/<summary>/g).length);
+  for (const question of faq.mainEntity) {
+    assert.equal(question['@type'], 'Question');
+    assert.equal(question.acceptedAnswer['@type'], 'Answer');
+    assert.ok(html.includes('<summary>' + question.name + '</summary><p>' + question.acceptedAnswer.text + '</p>'));
+  }
+});
+
+test('robots and sitemap use only the configured origin and canonical paths', async t => {
+  const host = await seoServer(t, { SITE_URL: 'https://example.org/' });
+  const robots = await fetch(host + '/robots.txt');
+  assert.match(robots.headers.get('content-type'), /^text\/plain/);
+  assert.equal(await robots.text(), 'User-agent: *\nAllow: /\nSitemap: https://example.org/sitemap.xml\n');
+  const sitemap = await fetch(host + '/sitemap.xml');
+  assert.match(sitemap.headers.get('content-type'), /^application\/xml/);
+  const xml = await sitemap.text();
+  assert.deepEqual([...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]), paths.map(p => 'https://example.org' + p));
+  assert.equal(xml.match(/<lastmod>\d{4}-\d\d-\d\d<\/lastmod>/g).length, paths.length);
+  assert.equal(xml.match(/<priority>(1\.0|0\.8)<\/priority>/g).length, paths.length);
+  for (const invalid of ['ftp://test.com', 'https://user:pwd@example.org', 'https://example.org/path']) {
+    assert.throws(() => loadConfig({ SITE_URL: invalid }));
+  }
 });

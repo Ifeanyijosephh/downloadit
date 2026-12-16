@@ -5,6 +5,7 @@
  * starts the HTTP server. All logic lives in server/src/*.ts (Express 4 + zod).
  * Built and powered by Ifeco Digitals.
  */
+import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { createServer as httpCreateServer } from 'node:http';
 
@@ -22,6 +23,8 @@ import {
   hasFfmpeg as engineHasFfmpeg,
 } from './server/src/index.ts';
 
+// Node preserves values already set by Railway or the launching shell.
+if (existsSync('.env')) process.loadEnvFile();
 const cfg = loadConfig();
 
 /** The Express request handler (works as a node:http listener). */

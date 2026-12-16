@@ -1,6 +1,8 @@
 /** Environment-driven configuration (§9.15). All values optional, safe defaults. */
 
 export interface Config {
+  siteUrl: string;
+  googleSiteVerification: string;
   port: number;
   host: string;
   publicDir: string;
@@ -25,7 +27,14 @@ const num = (v: string | undefined, def: number): number => {
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const site = new URL(env.SITE_URL?.trim() || 'https://downloadit-production.up.railway.app');
+  if (!['http:', 'https:'].includes(site.protocol) || site.username || site.password
+      || site.pathname !== '/' || site.search || site.hash) {
+    throw new Error('SITE_URL must be an HTTP(S) origin without credentials, path, query or fragment');
+  }
   return {
+    siteUrl: site.origin,
+    googleSiteVerification: env.GOOGLE_SITE_VERIFICATION?.trim() || '',
     port: num(env.PORT, 3000),
     host: env.HOST || '0.0.0.0',
     publicDir: env.PUBLIC_DIR || 'public',

@@ -34,6 +34,37 @@ npm run assets:icons        # 14 software-rendered 3D icons (@1x + @2x)
 node tools/make-brand-assets.mjs   # favicons + og-cover
 ```
 
+## Search Console and page metadata
+
+For local development, put the following in `.env` beside `server.js`. Supply only
+the content value of the Google HTML tag. The server reads the file at startup
+and keeps any values already supplied by the environment. Restart after changes.
+
+```dotenv
+SITE_URL=https://downloadit-production.up.railway.app
+GOOGLE_SITE_VERIFICATION=
+```
+
+On Railway, set the same names in the downloadit service under Variables and
+deploy the changes. The site URL defaults to the Railway origin above. Use an
+absolute origin without a path, query string or credentials. An empty token
+omits the verification meta tag from all pages.
+
+1. Choose the URL-prefix property matching `SITE_URL` in Google Search Console.
+2. For HTML tag verification, check the token in View Page Source and click
+   Verify. For HTML file verification, place Google's original file unchanged
+   at `public/googleTOKEN.html` and deploy. Its public address must be
+   `https://your-host/googleTOKEN.html`, with no `/public/` prefix or redirect.
+   Keep your chosen verification method in place after verification.
+3. In Sitemaps submit `sitemap.xml`. Check the homepage and landing pages
+   with URL Inspection after publishing.
+
+The single page template is `public/index.html`. Express renders it at startup,
+so run the Node server instead of opening that file directly. The page list
+in `server/src/pages.ts` also drives the footer and sitemap. Update the affected
+`updated` dates when page content changes significantly. The homepage FAQ
+and its structured data use the same questions and answers.
+
 ## Configuration (environment variables)
 
 | Var | Default | Purpose |

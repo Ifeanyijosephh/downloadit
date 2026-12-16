@@ -11,10 +11,9 @@ const $ = (s) => document.querySelector(s);
 
 /* ------------------------------------------------------------------ theme -- */
 // Dark theme is fixed (no toggle). theme-boot.js set it before first paint;
-// re-assert here so nothing can flip it, then reveal the body.
+// re-assert here so nothing can flip it.
 document.documentElement.dataset.theme = 'dark';
 document.documentElement.style.colorScheme = 'dark';
-document.body.removeAttribute('hidden');
 
 /* ---------------------------------------------------------- hero + motion -- */
 (function initHeroAndMotion() {
@@ -27,7 +26,7 @@ document.body.removeAttribute('hidden');
     brands.forEach((b, i) => {
       const s = spots[i % spots.length];
       const img = document.createElement('img');
-      img.src = `https://cdn.simpleicons.org/${b}`;
+      img.src = `/brands/${b}.svg`;
       img.alt = '';
       img.setAttribute('aria-hidden', 'true');
       img.referrerPolicy = 'no-referrer';
@@ -43,6 +42,7 @@ document.body.removeAttribute('hidden');
   }
   // AOS scroll reveals (respect reduced-motion).
   if (window.AOS && typeof window.AOS.init === 'function') {
+    document.querySelectorAll('[data-reveal]').forEach(el => { el.dataset.aos = el.dataset.reveal; });
     window.AOS.init({
       duration: 700,
       easing: 'ease-out-cubic',
@@ -56,76 +56,9 @@ document.body.removeAttribute('hidden');
   }
 })();
 
-/* ------------------------------------------- platforms marquee + loader ----- */
-(function initMarqueeAndLoader() {
-  // Loader: bouncy "DownloadIt" until resources are ready, then fade out.
-  const loader = document.getElementById('loader');
-  if (loader) {
-    loader.querySelectorAll('.loader-word span').forEach((s, i) => {
-      s.style.animationDelay = (i * 0.08).toFixed(2) + 's';
-    });
-    let hidden = false;
-    const hide = () => {
-      if (hidden) return;
-      hidden = true;
-      loader.classList.add('done');
-      setTimeout(() => {
-        loader.remove();
-        window.dispatchEvent(new Event('downloadit-ready'));
-      }, 650);
-    };
-    const ready = () =>
-      (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(() => setTimeout(hide, 350));
-    if (document.readyState === 'complete') ready();
-    else window.addEventListener('load', ready);
-    setTimeout(hide, 6000); // safety: never let the loader stick
-  }
-
-  // Platforms marquee: two copies so translateX(-50%) loops seamlessly.
-  const track = document.getElementById('marqueeTrack');
-  if (track) {
-    const CDN = 'https://cdn.simpleicons.org/';
-    const items = [
-      ['YouTube', CDN + 'youtube'], ['Instagram', CDN + 'instagram'], ['TikTok', CDN + 'tiktok'],
-      ['X / Twitter', CDN + 'x'], ['Facebook', CDN + 'facebook'], ['Vimeo', CDN + 'vimeo'],
-      ['Snapchat', CDN + 'snapchat'], ['Pinterest', CDN + 'pinterest'], ['Reddit', CDN + 'reddit'],
-      ['LinkedIn', '/assets/icons/3d/linkedin.png'], // Simple Icons CDN no longer ships LinkedIn
-    ];
-    const build = () => items.map(([name, src]) => {
-      const fig = document.createElement('figure');
-      fig.className = 'plat-item';
-      const img = document.createElement('img');
-      img.src = src; img.width = 40; img.height = 40; img.alt = '';
-      img.setAttribute('aria-hidden', 'true'); img.decoding = 'async';
-      img.loading = 'lazy'; img.referrerPolicy = 'no-referrer';
-      const cap = document.createElement('figcaption');
-      cap.textContent = name;
-      fig.append(img, cap);
-      return fig;
-    });
-    build().forEach((n) => track.appendChild(n));
-    build().forEach((n) => track.appendChild(n));
-  }
-
-  // Scroll-direction drift on top of the marquee: down => left, up => right.
-  const shift = document.getElementById('marqueeShift');
-  if (shift) {
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let lastY = window.scrollY;
-    let t = null;
-    window.addEventListener('scroll', () => {
-      if (reduce) return;
-      const y = window.scrollY;
-      const dir = y > lastY ? -1 : y < lastY ? 1 : 0;
-      lastY = y;
-      if (dir !== 0) {
-        shift.style.transform = `translateX(${dir * 70}px)`;
-        clearTimeout(t);
-        t = setTimeout(() => { shift.style.transform = 'translateX(0)'; }, 550);
-      }
-    }, { passive: true });
-  }
-})();
+// Signal readiness after the document's deferred install script has run.
+if (document.readyState === 'complete') window.dispatchEvent(new Event('downloadit-ready'));
+else window.addEventListener('load', () => window.dispatchEvent(new Event('downloadit-ready')), { once: true });
 
 /* ------------------------------------------------------------------ store -- */
 let state = INITIAL;
@@ -216,6 +149,7 @@ thumb.addEventListener('error', () => {
 
 function showResult(result) {
   displayedResult = result;
+  thumb.alt = result.title ? 'Preview of ' + result.title : 'Video preview';
   $('#resTitle').textContent = result.title || 'Untitled';
   $('#resAuthor').textContent = result.author || '';
   const details = [];

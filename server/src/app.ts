@@ -3,6 +3,7 @@ import express, { json, type Request, type Response, type NextFunction } from 'e
 import type { Config } from './config.ts';
 import { applySecurityHeaders } from './utils/security.ts';
 import { buildApiRouter, createDeps, type ApiDeps } from './routes/api.routes.ts';
+import { buildPageRouter } from './routes/pages.routes.ts';
 import { serveStatic } from './routes/static.routes.ts';
 
 export function createApp(cfg: Config, deps: ApiDeps = createDeps(cfg)): express.Express {
@@ -50,7 +51,8 @@ export function createApp(cfg: Config, deps: ApiDeps = createDeps(cfg)): express
 
   app.use('/api', buildApiRouter(cfg, deps));
 
-   app.use(serveStatic(cfg));
+  app.use(buildPageRouter(cfg));
+  app.use(serveStatic(cfg));
 
    app.use((req: Request, res: Response) => {
     res.status(404).json({ error: 'NOT_FOUND' });

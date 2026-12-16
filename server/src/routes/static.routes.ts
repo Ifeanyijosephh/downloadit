@@ -46,7 +46,11 @@ export function serveStatic(cfg: Config) {
       res.status(404).json({ error: 'NOT_FOUND' });
       return;
     }
-    if (rel === '/') rel = '/index.html';
+    // Never expose the unrendered template, including through encoded paths.
+    if (path.normalize(rel) === '/index.html') {
+      res.redirect(301, '/');
+      return;
+    }
 
     // Reject dotfiles and normalise; then enforce containment with a sep-aware check.
     if (rel.split('/').some((seg) => seg.startsWith('.'))) {
