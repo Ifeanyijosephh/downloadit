@@ -202,6 +202,8 @@ function installPage(navigator = {}) {
   const window = new EventTarget();
   window.matchMedia = () => ({ matches: false });
   const elements = {
+    '#installSteps': { textContent: 'Install Downloadit' },
+    '#dismissInstall': {},
     '#installHelp': {
       showModal() { this.open = true; },
       close() { this.open = false; },
@@ -212,22 +214,24 @@ function installPage(navigator = {}) {
   const document = { querySelector: selector => elements[selector] };
   runInNewContext(readFileSync(join(ROOT, 'public/install.js'), 'utf8'), { window, document, navigator });
   window.dispatchEvent(new Event('downloadit-ready'));
-  return { window, dialog: elements['#installHelp'], header: elements['#installApp'], confirm: elements['#confirmInstall'] };
+  return { window, steps: elements['#installSteps'], dialog: elements['#installHelp'], header: elements['#installApp'], confirm: elements['#confirmInstall'] };
 }
 
 test('install offer waits for a native prompt and uses it once on click', async () => {
   const { window, dialog, header, confirm } = installPage();
-  assert.ok(header.hidden && !dialog.open);
+  assert.ok(!header.hidden && !dialog.open);
+  header.dispatchEvent(new Event('click'));
+  assert.ok(dialog.open && confirm.hidden);
   let calls = 0;
   const prompt = new Event('beforeinstallprompt', { cancelable: true });
   prompt.prompt = () => { calls++; };
   prompt.userChoice = Promise.resolve({ outcome: 'dismissed' });
   window.dispatchEvent(prompt);
-  assert.ok(prompt.defaultPrevented && dialog.open);
+  assert.ok(prompt.defaultPrevented && dialog.open && !confirm.hidden);
   confirm.dispatchEvent(new Event('click'));
   assert.equal(calls, 1);
   await new Promise(resolve => setImmediate(resolve));
-  assert.ok(!dialog.open && header.hidden);
+  assert.ok(!dialog.open && !header.hidden);
   window.dispatchEvent(prompt);
   assert.ok(!dialog.open && !header.hidden);
   header.dispatchEvent(new Event('click'));
@@ -242,6 +246,18 @@ test('direct Web Install API works without a deferred prompt and stays hidden in
   confirm.dispatchEvent(new Event('click'));
   assert.equal(calls, 1);
   await new Promise(resolve => setImmediate(resolve));
-  assert.ok(header.hidden && !dialog.open);
+  assert.ok(!header.hidden && !dialog.open);
   assert.ok(installPage({ install, standalone: true }).header.hidden);
+});
+
+test('the header stays visible and reports a confirmed previous installation', async () => {
+  const { window, header, dialog, steps, confirm } = installPage({
+    getInstalledRelatedApps: async () => [{ platform: 'webapp' }],
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  window.dispatchEvent(new Event('beforeinstallprompt'));
+  assert.ok(!header.hidden && !dialog.open);
+  header.dispatchEvent(new Event('click'));
+  assert.ok(dialog.open && confirm.hidden);
+  assert.match(steps.textContent, /already installed/);
 });
