@@ -218,10 +218,12 @@ function installPage(navigator = {}) {
 }
 
 test('install offer waits for a native prompt and uses it once on click', async () => {
-  const { window, dialog, header, confirm } = installPage();
+  const { window, dialog, header, confirm, steps } = installPage();
   assert.ok(!header.hidden && !dialog.open);
   header.dispatchEvent(new Event('click'));
-  assert.ok(dialog.open && confirm.hidden);
+  assert.ok(dialog.open && !confirm.hidden);
+  assert.equal(steps.textContent, "Make sure you haven't installed already.");
+  assert.equal(confirm.textContent, 'Install anyway');
   let calls = 0;
   const prompt = new Event('beforeinstallprompt', { cancelable: true });
   prompt.prompt = () => { calls++; };
@@ -260,4 +262,29 @@ test('the header stays visible and reports a confirmed previous installation', a
   header.dispatchEvent(new Event('click'));
   assert.ok(dialog.open && confirm.hidden);
   assert.match(steps.textContent, /already installed/);
+});
+
+test('Install anyway retries native installation before falling back', async () => {
+  let calls = 0;
+  const { dialog, confirm } = installPage({
+    install: async () => {
+      if (++calls === 1) throw new Error('Unavailable');
+    },
+  });
+  confirm.dispatchEvent(new Event('click'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(dialog.open && !confirm.hidden);
+  assert.equal(confirm.textContent, 'Install anyway');
+  confirm.dispatchEvent(new Event('click'));
+  assert.equal(calls, 2);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(!dialog.open);
+});
+
+test('Install anyway provides a home screen option when no native API exists', () => {
+  const { header, confirm, steps } = installPage({ userAgent: 'iPhone' });
+  header.dispatchEvent(new Event('click'));
+  confirm.dispatchEvent(new Event('click'));
+  assert.match(steps.textContent, /Add to Home Screen/);
+  assert.ok(confirm.hidden);
 });

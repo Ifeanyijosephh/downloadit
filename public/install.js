@@ -10,11 +10,14 @@ let installPrompt;
 let ready = false;
 let offered = false;
 let installing = false;
+let retryOffered = false;
 
-function showDialog(message) {
+function showDialog(message, retry = false) {
+  retryOffered = retry;
   steps.textContent = message || invitation;
-  confirmInstall.hidden = !!message;
-  dismiss.textContent = message ? 'Close' : 'Not now';
+  confirmInstall.hidden = !!message && !retry;
+  confirmInstall.textContent = retry ? 'Install anyway' : 'Install app';
+  dismiss.textContent = confirmInstall.hidden ? 'Close' : 'Not now';
   if (!installHelp.open) installHelp.showModal();
 }
 
@@ -70,14 +73,27 @@ function markInstalled() {
 }
 window.addEventListener('appinstalled', markInstalled);
 
-async function installApp() {
+function showRetry() {
+  showDialog("Make sure you haven't installed already.", true);
+}
+
+function showManualOption() {
+  const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  showDialog(appleMobile
+    ? 'In Safari, tap Share, then Add to Home Screen and Add.'
+    : 'If available, choose Install app or Add to Home screen from your browser menu.');
+}
+
+async function installApp(retry = false) {
   if (installButton.hidden || installing) return;
   if (installed) {
     showDialog('Downloadit is already installed on this device.');
     return;
   }
   if (!canInstall()) {
-    showDialog('This browser isn’t offering installation right now. Downloadit may already be installed.');
+    if (retry) showManualOption();
+    else showRetry();
     return;
   }
   // Consume the one-use event in the click handler while user activation is valid.
@@ -95,15 +111,18 @@ async function installApp() {
       markInstalled();
     }
   } catch (error) {
-    if (error.name !== 'AbortError' && !installed) showDialog('Installation is unavailable right now.');
+    if (error.name !== 'AbortError' && !installed) {
+      if (retry) showManualOption();
+      else showRetry();
+    }
   } finally {
     installing = false;
     updateOffer();
   }
 }
 
-installButton.addEventListener('click', installApp);
-confirmInstall.addEventListener('click', installApp);
+installButton.addEventListener('click', () => installApp());
+confirmInstall.addEventListener('click', () => installApp(retryOffered));
 updateOffer();
 checkInstallation();
 
