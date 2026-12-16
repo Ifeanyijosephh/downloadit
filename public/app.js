@@ -20,13 +20,13 @@ document.documentElement.style.colorScheme = 'dark';
   // Floating, faded social icons in the hero background (replaces the video).
   const floatWrap = document.getElementById('heroFloat');
   if (floatWrap) {
-    const brands = ['youtube', 'instagram', 'tiktok', 'x', 'facebook', 'vimeo', 'snapchat', 'pinterest', 'reddit', 'soundcloud', 'twitch', 'dailymotion'];
+    const brands = document.querySelectorAll('.platforms img');
     const spots = [[6, 12, 72], [78, 8, 60], [16, 68, 54], [86, 64, 68], [40, 18, 48], [62, 80, 58],
       [28, 42, 44], [92, 36, 50], [8, 88, 46], [70, 46, 40], [50, 62, 52], [22, 16, 42]];
-    brands.forEach((b, i) => {
+    brands.forEach((brand, i) => {
       const s = spots[i % spots.length];
       const img = document.createElement('img');
-      img.src = `/brands/${b}.svg`;
+      img.src = brand.src;
       img.alt = '';
       img.setAttribute('aria-hidden', 'true');
       img.referrerPolicy = 'no-referrer';
@@ -444,3 +444,17 @@ dialogCancel.addEventListener('click', cancelDownload);
 dialogClose.addEventListener('click', cancelDownload);
 dialog.addEventListener('cancel', cancelDownload);
 render();
+
+// Keep one accessible list. The second copy fills the gap at the loop boundary.
+const platformTrack = $('.platform-track');
+const motion = $('#platformMotion');
+const repeat = platformTrack.firstElementChild.cloneNode(true);
+repeat.setAttribute('aria-hidden', 'true');
+repeat.querySelectorAll('a').forEach(link => { link.tabIndex = -1; });
+platformTrack.append(repeat);
+motion.hidden = false;
+platformTrack.classList.add('scrolling');
+motion.addEventListener('click', () => {
+  const moving = platformTrack.classList.toggle('scrolling');
+  motion.textContent = moving ? 'Pause scrolling' : 'Resume scrolling';
+});

@@ -270,7 +270,7 @@ dialog::backdrop { background: var(--scrim); }
 .hero-float-icon {
   position: absolute;
   opacity: 0.13;
-  filter: brightness(0) invert(1);
+  border-radius: 22%;
   animation: heroFloat 14s ease-in-out infinite;
   will-change: transform;
 }
@@ -279,10 +279,6 @@ dialog::backdrop { background: var(--scrim); }
   50% { transform: translate3d(0, -26px, 0) rotate(8deg); }
 }
 
-/* Real brand logos in the platforms grid: monochrome, theme-aware, animated. */
-.plat-logo { width: 40px; height: 40px; display: block; margin-bottom: var(--space-3); transition: transform var(--dur-base) var(--ease); }
-:root[data-theme="dark"] .plat-logo { filter: brightness(0) invert(1); }
-.plat:hover .plat-logo { transform: scale(1.14) rotate(-5deg); }
 
 /* Result card reveal after the engine fetches. */
 #resultCard:not([hidden]) { animation: cardIn 0.5s var(--ease) both; }
@@ -606,3 +602,27 @@ section[id] { scroll-margin-top: 90px; }
 @media (display-mode: standalone) {
   .install-app { display: none; }
 }
+
+/* Static grid for keyboard navigation, reduced motion and script-free visits. */
+.platform-track [aria-hidden="true"], #platformMotion { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  #platformMotion {
+    display: block; margin: 0 auto var(--space-2); padding: .5rem 1rem;
+    border: 1px solid var(--accent); border-radius: 2rem;
+    color: var(--text); background: transparent; cursor: pointer; font: inherit;
+    font-size: var(--fs-sm);
+  }
+  .platform-window { overflow: clip; padding-block: var(--space-4); }
+  .platform-track.scrolling:not(:has(:focus-visible)) {
+    display: flex; width: max-content; animation: platform-scroll 36s linear infinite;
+  }
+  .platform-track.scrolling:not(:has(:focus-visible)) .platforms {
+    display: flex; padding-right: var(--space-4);
+  }
+  .platform-track.scrolling:not(:has(:focus-visible)) li { width: 136px; }
+  @media (hover: hover) {
+    .platform-window:hover .platform-track.scrolling { animation-play-state: paused; }
+  }
+}
+@keyframes platform-scroll { to { transform: translateX(-50%); } }
+.platforms img { border-radius: 22%; }

@@ -40,7 +40,7 @@ function render(template: string, page: Page, cfg: Config) {
     step1: escape(page.steps[0]), step2: escape(page.steps[1]), step3: escape(page.steps[2]),
     badges: PLATFORMS.map(platform => {
       const landing = pages.find(p => p.platform === platform.name);
-      const badge = `<img src="${escape(platform.icon)}" width="44" height="44" alt="" loading="lazy" />${escape(platform.label)}`;
+      const badge = `<img src="${escape(platform.icon)}" width="44" height="44" alt="" />${escape(platform.label)}`;
       return landing
         ? `<li><a class="card plat" href="${landing.path}">${badge}</a></li>`
         : `<li><span class="card plat">${badge}</span></li>`;

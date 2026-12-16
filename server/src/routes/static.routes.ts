@@ -15,7 +15,7 @@ const NO_CACHE = 'no-cache';
 function cacheControlFor(urlPath: string): string {
   if (urlPath.endsWith('.html') || urlPath === '/') return NO_CACHE;
   if (urlPath.startsWith('/fonts/') || urlPath.startsWith('/assets/icons/3d/')) return IMMUTABLE_1Y;
-  if (urlPath.startsWith('/assets/hero-background') || urlPath.startsWith('/assets/hero-poster'))
+  if (urlPath.startsWith('/brands/') || urlPath.startsWith('/assets/hero-background') || urlPath.startsWith('/assets/hero-poster'))
     return CACHE_30D;
   return NO_CACHE;
 }

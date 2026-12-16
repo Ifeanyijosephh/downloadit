@@ -8,16 +8,16 @@ export interface Platform {
 }
 
 export const PLATFORMS: Platform[] = [
-  { name: 'youtube', label: 'YouTube', icon: '/assets/icons/3d/youtube.png', hosts: ['youtube.com', 'youtu.be', 'youtube-nocookie.com'] },
-  { name: 'instagram', label: 'Instagram', icon: '/assets/icons/3d/instagram.png', hosts: ['instagram.com', 'instagr.am'] },
-  { name: 'tiktok', label: 'TikTok', icon: '/assets/icons/3d/tiktok.png', hosts: ['tiktok.com'] },
-  { name: 'x', label: 'X / Twitter', icon: '/assets/icons/3d/x.png', hosts: ['x.com', 'twitter.com', 't.co'] },
-  { name: 'facebook', label: 'Facebook', icon: '/assets/icons/3d/facebook.png', hosts: ['facebook.com', 'fb.watch', 'fb.com'] },
-  { name: 'vimeo', label: 'Vimeo', icon: '/assets/icons/3d/vimeo.png', hosts: ['vimeo.com'] },
-  { name: 'snapchat', label: 'Snapchat', icon: '/assets/icons/3d/snapchat.png', hosts: ['snapchat.com'] },
-  { name: 'pinterest', label: 'Pinterest', icon: '/assets/icons/3d/pinterest.png', hosts: ['pinterest.com', 'pin.it'] },
-  { name: 'reddit', label: 'Reddit', icon: '/assets/icons/3d/reddit.png', hosts: ['reddit.com', 'redd.it'] },
-  { name: 'linkedin', label: 'LinkedIn', icon: '/assets/icons/3d/linkedin.png', hosts: ['linkedin.com', 'lnkd.in'] },
+  { name: 'youtube', label: 'YouTube', icon: '/brands/youtube.jpg', hosts: ['youtube.com', 'youtu.be', 'youtube-nocookie.com'] },
+  { name: 'instagram', label: 'Instagram', icon: '/brands/instagram.jpg', hosts: ['instagram.com', 'instagr.am'] },
+  { name: 'tiktok', label: 'TikTok', icon: '/brands/tiktok.jpg', hosts: ['tiktok.com'] },
+  { name: 'x', label: 'X / Twitter', icon: '/brands/x.jpg', hosts: ['x.com', 'twitter.com', 't.co'] },
+  { name: 'facebook', label: 'Facebook', icon: '/brands/facebook.jpg', hosts: ['facebook.com', 'fb.watch', 'fb.com'] },
+  { name: 'vimeo', label: 'Vimeo', icon: '/brands/vimeo.jpg', hosts: ['vimeo.com'] },
+  { name: 'snapchat', label: 'Snapchat', icon: '/brands/snapchat.jpg', hosts: ['snapchat.com'] },
+  { name: 'pinterest', label: 'Pinterest', icon: '/brands/pinterest.jpg', hosts: ['pinterest.com', 'pin.it'] },
+  { name: 'reddit', label: 'Reddit', icon: '/brands/reddit.jpg', hosts: ['reddit.com', 'redd.it'] },
+  { name: 'linkedin', label: 'LinkedIn', icon: '/brands/linkedin.jpg', hosts: ['linkedin.com', 'lnkd.in'] },
 ];
 
 const byName = new Map(PLATFORMS.map((p) => [p.name, p]));
