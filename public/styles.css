@@ -605,7 +605,12 @@ html { scroll-behavior: smooth; }
   min-width: 0; height: 44px; padding: 0 14px; gap: 7px;
   border-radius: 999px; font-size: var(--fs-sm); white-space: nowrap;
 }
-#installSteps { margin: var(--space-4) 0 0; }
+#installHelp { text-align: center; max-width: 380px; }
+#installHelp img { border-radius: 16px; margin-bottom: 12px; }
+#installTitle { font-size: 1.4rem; margin-bottom: 8px; }
+#installSteps { margin-bottom: 20px; font-size: var(--fs-sm); }
+#installHelp .btn { width: 100%; height: 46px; }
+#installHelp .btn-ghost { margin-top: 8px; }
 @media (max-width: 880px) {
   .header-row { gap: 8px; }
   .install-app { margin-left: auto; }

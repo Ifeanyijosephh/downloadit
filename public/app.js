@@ -69,7 +69,10 @@ document.body.removeAttribute('hidden');
       if (hidden) return;
       hidden = true;
       loader.classList.add('done');
-      setTimeout(() => loader.remove(), 650);
+      setTimeout(() => {
+        loader.remove();
+        window.dispatchEvent(new Event('downloadit-ready'));
+      }, 650);
     };
     const ready = () =>
       (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(() => setTimeout(hide, 350));

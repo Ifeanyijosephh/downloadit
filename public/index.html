@@ -59,12 +59,14 @@
     </div>
   </header>
 
-  <dialog id="installHelp" aria-labelledby="installTitle">
-    <div class="dialog-head">
+  <dialog id="installHelp" aria-labelledby="installTitle" aria-describedby="installSteps">
+    <form method="dialog">
+      <img src="/assets/app-192.png" width="64" height="64" alt="" />
       <h2 id="installTitle">Install Downloadit</h2>
-      <form method="dialog"><button class="icon-btn" aria-label="Close install instructions">×</button></form>
-    </div>
-    <p id="installSteps"></p>
+      <p id="installSteps" aria-live="polite">Add Downloadit to your home screen for quick access to video and audio downloads.</p>
+      <button type="button" id="confirmInstall" class="btn btn-primary">Install app</button>
+      <button class="btn btn-ghost">Not now</button>
+    </form>
   </dialog>
 
   <main id="main">
