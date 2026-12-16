@@ -3,6 +3,7 @@
  * Run via `node --test frontend.test.js`.
  */
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -195,4 +196,52 @@ test('preparation handles split messages and multiple updates per chunk', async 
   });
   assert.deepEqual(events, ['starting']);
   assert.equal(result.ticket, 'done');
+});
+
+function installPage(navigator = {}) {
+  const window = new EventTarget();
+  window.matchMedia = () => ({ matches: false });
+  const elements = {
+    '#installHelp': {
+      showModal() { this.open = true; },
+      close() { this.open = false; },
+    },
+    '#installApp': new EventTarget(),
+    '#confirmInstall': new EventTarget(),
+  };
+  const document = { querySelector: selector => elements[selector] };
+  runInNewContext(readFileSync(join(ROOT, 'public/install.js'), 'utf8'), { window, document, navigator });
+  window.dispatchEvent(new Event('downloadit-ready'));
+  return { window, dialog: elements['#installHelp'], header: elements['#installApp'], confirm: elements['#confirmInstall'] };
+}
+
+test('install offer waits for a native prompt and uses it once on click', async () => {
+  const { window, dialog, header, confirm } = installPage();
+  assert.ok(header.hidden && !dialog.open);
+  let calls = 0;
+  const prompt = new Event('beforeinstallprompt', { cancelable: true });
+  prompt.prompt = () => { calls++; };
+  prompt.userChoice = Promise.resolve({ outcome: 'dismissed' });
+  window.dispatchEvent(prompt);
+  assert.ok(prompt.defaultPrevented && dialog.open);
+  confirm.dispatchEvent(new Event('click'));
+  assert.equal(calls, 1);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(!dialog.open && header.hidden);
+  window.dispatchEvent(prompt);
+  assert.ok(!dialog.open && !header.hidden);
+  header.dispatchEvent(new Event('click'));
+  assert.equal(calls, 2);
+});
+
+test('direct Web Install API works without a deferred prompt and stays hidden in standalone', async () => {
+  let calls = 0;
+  const install = async () => { calls++; };
+  const { dialog, confirm, header } = installPage({ install });
+  assert.ok(dialog.open);
+  confirm.dispatchEvent(new Event('click'));
+  assert.equal(calls, 1);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(header.hidden && !dialog.open);
+  assert.ok(installPage({ install, standalone: true }).header.hidden);
 });
