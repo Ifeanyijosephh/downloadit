@@ -447,14 +447,8 @@ render();
 
 // Keep one accessible list. The second copy fills the gap at the loop boundary.
 const platformTrack = $('.platform-track');
-const motion = $('#platformMotion');
 const repeat = platformTrack.firstElementChild.cloneNode(true);
 repeat.setAttribute('aria-hidden', 'true');
 repeat.querySelectorAll('a').forEach(link => { link.tabIndex = -1; });
 platformTrack.append(repeat);
-motion.hidden = false;
 platformTrack.classList.add('scrolling');
-motion.addEventListener('click', () => {
-  const moving = platformTrack.classList.toggle('scrolling');
-  motion.textContent = moving ? 'Pause scrolling' : 'Resume scrolling';
-});

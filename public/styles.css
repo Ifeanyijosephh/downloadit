@@ -604,14 +604,8 @@ section[id] { scroll-margin-top: 90px; }
 }
 
 /* Static grid for keyboard navigation, reduced motion and script-free visits. */
-.platform-track [aria-hidden="true"], #platformMotion { display: none; }
+.platform-track [aria-hidden="true"] { display: none; }
 @media (prefers-reduced-motion: no-preference) {
-  #platformMotion {
-    display: block; margin: 0 auto var(--space-2); padding: .5rem 1rem;
-    border: 1px solid var(--accent); border-radius: 2rem;
-    color: var(--text); background: transparent; cursor: pointer; font: inherit;
-    font-size: var(--fs-sm);
-  }
   .platform-window { overflow: clip; padding-block: var(--space-4); }
   .platform-track.scrolling:not(:has(:focus-visible)) {
     display: flex; width: max-content; animation: platform-scroll 36s linear infinite;
